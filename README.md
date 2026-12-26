@@ -7,7 +7,7 @@
 <a href="https://github.com/G1ts-3/RaFeeds/releases/latest"><img src="assets/download.gif" alt="Unduh RaFeeds" width="420"></a>
 
 ![Android](https://img.shields.io/badge/ANDROID-8.0%2B-75E2BF?style=flat-square&labelColor=101315)
-![Versi](https://img.shields.io/badge/VERSI-0.7.0-FFC85A?style=flat-square&labelColor=101315)
+![Versi](https://img.shields.io/badge/VERSI-0.8.0-FFC85A?style=flat-square&labelColor=101315)
 ![React](https://img.shields.io/badge/REACT-19%20%2F%20TYPESCRIPT-7CC4FF?style=flat-square&labelColor=101315)
 ![Drive](https://img.shields.io/badge/GOOGLE%20DRIVE-HANYA%20DIBACA-FF9CC8?style=flat-square&labelColor=101315)
 
@@ -83,6 +83,7 @@ Belum punya arsip? Pilih **Coba demo** untuk melihat aplikasinya tanpa akun Goog
 - Arsip terakhir langsung tampil saat aplikasi dibuka. Perubahan di Drive diperiksa di latar.
 - Geser kiri dan kanan untuk pindah menu. Halaman lama dan baru bergeser bersamaan.
 - Gulir ke bawah: header menghilang dan bilah menu menutup ke kiri menjadi satu ikon. Gulir ke atas atau ketuk ikonnya untuk membukanya lagi.
+- Buka postingan dari profil kreator untuk menggulir semuanya seperti TikTok. Video berputar sendiri, album digeser ke samping, dan layar bisa dibuat mendatar atau tegak.
 - Satu lingkaran Story untuk tiap profil, termasuk akun yang ditautkan.
 - Mode hemat data serta tema terang dan gelap.
 

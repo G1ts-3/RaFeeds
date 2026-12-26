@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { current as page, isSliding } from './swipe'
 // Hanya satu video di Beranda yang berputar: yang paling dekat dengan tengah layar.
 type Entry = { el: HTMLElement; set: (on: boolean) => void; prepare: () => void }
 const entries = new Set<Entry>()
@@ -18,10 +19,14 @@ function shown(el: HTMLElement) {
   }
 }
 function pick() {
+  // Pemilihan diulang setelah halaman berhenti bergeser.
+  if (isSliding()) return
   if (document.hidden || document.querySelector('.lightbox, .peek, dialog[open]')) return choose()
   let best: Entry | undefined,
     near = Infinity
   for (const e of entries) {
+    // Halaman menu lain tetap terpasang, tetapi videonya tidak boleh berputar.
+    if (!page()?.contains(e.el)) continue
     const { r, ratio } = shown(e.el),
       gap = Math.abs((r.top + r.bottom) / 2 - innerHeight / 2)
     if (ratio >= 0.55 && gap < near) {
@@ -42,6 +47,7 @@ function scrolled() {
 export function trackFocus(entry: Entry) {
   if (!entries.size) {
     window.addEventListener('scroll', scrolled, { passive: true })
+    window.addEventListener('rafeeds:still', pick)
     document.addEventListener('visibilitychange', pick)
   }
   entries.add(entry)
@@ -52,6 +58,7 @@ export function trackFocus(entry: Entry) {
     if (entries.size) return
     clearTimeout(timer)
     window.removeEventListener('scroll', scrolled)
+    window.removeEventListener('rafeeds:still', pick)
     document.removeEventListener('visibilitychange', pick)
   }
 }

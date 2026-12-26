@@ -3,12 +3,14 @@ package id.rafeeds;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
 import android.content.res.AssetFileDescriptor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -160,6 +162,7 @@ public final class MainActivity extends Activity {
         }
         if (path.startsWith("/faces/")) return faces(path, uri);
         if (path.startsWith("/update/")) return update(path);
+        if (path.startsWith("/screen/")) return screen(path);
         m = THUMB.matcher(path);
         if (m.matches()) {
             String id = m.group(2), version = version(uri);
@@ -291,6 +294,29 @@ public final class MainActivity extends Activity {
                 default: return error(404, "Not Found");
             }
         } catch (JSONException e) { return error(502, "Bad Gateway"); }
+    }
+
+    /** Tombol putar layar di pemutar. "auto" mengembalikan pilihan ke pengaturan HP. */
+    private WebResourceResponse screen(String path) {
+        int way;
+        switch (path) {
+            case "/screen/landscape": way = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE; break;
+            case "/screen/portrait": way = ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT; break;
+            case "/screen/auto": way = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED; break;
+            default: return error(404, "Not Found");
+        }
+        runOnUiThread(() -> {
+            setRequestedOrientation(way);
+            if (Build.VERSION.SDK_INT < 30) return;
+            WindowInsetsController bars = getWindow().getInsetsController();
+            if (bars == null) return;
+            // Mendatar berarti menonton, jadi status bar disembunyikan sampai diusap.
+            if (way == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE) {
+                bars.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                bars.hide(WindowInsets.Type.systemBars());
+            } else bars.show(WindowInsets.Type.systemBars());
+        });
+        return json("{}");
     }
 
     private static boolean local(Uri url) {

@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Link, useNavigate } from 'react-router'
 import {
   Heart,
@@ -20,14 +21,24 @@ import {
   Maximize2,
 } from 'lucide-react'
 import { dateLabel, fmt, platforms, resume, storyRings, video, type Asset, type Post } from '../domain/model'
-import { useBack, useCore, useMark, useMarks, usePost, useRows, useSession, isDrive } from '../app/session'
+import {
+  useBack,
+  useCore,
+  useLive,
+  useMark,
+  useMarks,
+  usePost,
+  useRows,
+  useSession,
+  isDrive,
+} from '../app/session'
 import { Avatar, Dialog, Empty, Header, Logo, Pager } from '../ui/common'
 import { Picture, useMedia, useVisible } from '../ui/media'
 import { reduced, useArrived } from '../ui/swipe'
 import { prepareAfter, setMuted, trackFocus, useMuted } from '../ui/focus'
 import { Lightbox } from './lightbox'
 import { Peek, useHold } from './peek'
-export const target = (p: Post) =>
+const opens = (p: Post) =>
   p.kind === 'short'
     ? '/video'
     : p.kind === 'live'
@@ -35,6 +46,10 @@ export const target = (p: Post) =>
       : p.kind === 'story'
         ? '/story/' + p.id
         : '/post/' + p.id
+/** Daftar asal postingan. Pemutar gulir melanjutkan ke postingan berikutnya di daftar yang sama. */
+export type Reel = { channels: string[]; type: string; count: number }
+export const inReel = (p: Post) => p.kind !== 'story'
+export const target = (p: Post, reel?: Reel) => (reel && inReel(p) ? '/lihat/' + p.id : opens(p))
 export function Actions({ p, children }: { p: Post; children?: React.ReactNode }) {
   const { mark, notify } = useCore(),
     m = useMark(p.id)
@@ -391,7 +406,7 @@ export const Card = memo(function Card({ p, detail = false }: { p: Post; detail?
     </article>
   )
 })
-export const Tile = memo(function Tile({ p }: { p: Post }) {
+export const Tile = memo(function Tile({ p, reel, eager }: { p: Post; reel?: Reel; eager?: boolean }) {
   const a = p.assets[0]
   return (
     <Link
@@ -399,10 +414,10 @@ export const Tile = memo(function Tile({ p }: { p: Post }) {
       data-tile={p.id}
       draggable={false}
       aria-label={p.channel.name + ' · ' + (p.caption || dateLabel(p))}
-      to={target(p)}
-      state={{ id: p.id }}
+      to={target(p, reel)}
+      state={{ id: p.id, reel }}
     >
-      <Picture post={p} tile />
+      <Picture post={p} tile eager={eager} />
       {(p.assets.length > 1 || video(a) || p.kind === 'story') && (
         <span className="badge">
           {p.kind === 'story' ? (
@@ -420,19 +435,21 @@ export const Tile = memo(function Tile({ p }: { p: Post }) {
     </Link>
   )
 })
-export function Grid({ items }: { items: Post[] }) {
+export function Grid({ items, reel }: { items: Post[]; reel?: Reel }) {
   const arrived = useArrived(),
+    direct = !!useCore().source.direct,
     ref = useRef<HTMLDivElement>(null),
     [held, hold] = useState<Post>()
   useHold(ref, (id) => hold(items.find((p) => p.id === id)))
   return (
     <>
       <div className="gridMedia" ref={ref}>
-        {(arrived ? items : items.slice(0, 9)).map((p) => (
-          <Tile key={p.id} p={p} />
+        {(arrived ? items : items.slice(0, 9)).map((p, n) => (
+          // Baris teratas dimuat walau halamannya belum dibuka, supaya langsung terisi saat digeser masuk.
+          <Tile key={p.id} p={p} reel={reel} eager={direct && n < 9} />
         ))}
       </div>
-      {held && <Peek p={held} close={() => hold(undefined)} />}
+      {held && <Peek p={held} reel={reel} close={() => hold(undefined)} />}
     </>
   )
 }
@@ -463,6 +480,7 @@ export function Feed() {
   const { busy, fresh, showNew, source, leave, channels, mix, renew } = useSession(),
     rows = useRows({ mode: 'feed' }, feedStep, { order: 'acak', stamp: mix.feed, lead: mix.lead }),
     [broken, noPhoto] = useState(false),
+    live = useLive(),
     arrived = useArrived()
   return (
     <>
@@ -506,12 +524,15 @@ export function Feed() {
         </div>
       </header>
       <Stories />
-      {fresh > 0 && (
-        <button className="fresh action" onClick={showNew}>
-          <ArrowUp />
-          {fresh} postingan baru
-        </button>
-      )}
+      {fresh > 0 &&
+        live &&
+        createPortal(
+          <button className="fresh action" onClick={showNew}>
+            <ArrowUp />
+            {fresh} postingan baru
+          </button>,
+          document.body,
+        )}
       {!rows.loading && !rows.items.length && (
         <Empty>
           {busy

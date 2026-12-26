@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useLocation } from 'react-router'
 import { ImageOff, Film, Play, ExternalLink } from 'lucide-react'
 import { useCore, useFace } from '../app/session'
 import type { Source } from '../data/db'
@@ -113,7 +114,8 @@ export function useMedia(asset: Asset | undefined, enabled = true, preview = fal
           return
         }
         release = lease.dispose
-        set({ src: lease.src, key })
+        // Halaman yang ditampilkan lagi memakai alamat yang sama, jadi tidak perlu digambar ulang.
+        set((old) => (old.key === key && old.src === lease.src ? old : { src: lease.src, key }))
       })
       .catch((e) => {
         if (!controller.signal.aborted)
@@ -200,7 +202,7 @@ export function Picture({
   index = 0,
   tile = false,
   eager = false,
-  full = location.pathname.startsWith('/post/'),
+  full: wanted,
 }: {
   post: Post
   index?: number
@@ -208,6 +210,8 @@ export function Picture({
   eager?: boolean
   full?: boolean
 }) {
+  const here = useLocation().pathname,
+    full = wanted ?? here.startsWith('/post/')
   const a = post.assets[index],
     clip = video(a)
   const { prefs, source } = useCore(),

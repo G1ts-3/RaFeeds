@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { NavLink } from 'react-router'
-import { reduced, tabs } from './swipe'
+import { current, onHead, reduced, tabs } from './swipe'
 /** Bilah menu dengan lensa kaca yang mengikuti jari. Tetap terpasang saat halaman berganti. Hanya transform dan opacity yang dianimasikan. */
 export function GlassNav({
   path,
@@ -61,7 +61,9 @@ export function GlassNav({
     },
     [seen],
   )
-  const unfold = useRef(() => {})
+  const unfold = useRef<(stay?: boolean) => void>(() => {}),
+    // Waktu terakhir halaman digulir ke bawah.
+    sunk = useRef(0)
   // Digulir ke bawah: header naik dan bilah menutup ke kiri. Digulir ke atas: keduanya kembali.
   useEffect(() => {
     const el = root.current!
@@ -71,11 +73,10 @@ export function GlassNav({
       down = false,
       byHand = false,
       folded = false
-    const set = (on: boolean) => {
+    const set = (on: boolean, stay = false) => {
       if (folded === on) return
       folded = on
-      const main = document.querySelector<HTMLElement>('main')
-      if (main) main.toggleAttribute('data-tucked', on)
+      if (!stay) current()?.toggleAttribute('data-tucked', on)
       if (on) {
         const all = [...el.querySelectorAll<HTMLElement>('a[data-tab]')],
           pin = all[Math.max(0, goal.current, latest.current.index)]
@@ -93,6 +94,7 @@ export function GlassNav({
         step = now - y
       y = now
       if (!step || !byHand) return
+      if (step > 0) sunk.current = performance.now()
       if (step > 0 !== down) {
         down = step > 0
         turn = now - step
@@ -106,8 +108,9 @@ export function GlassNav({
     const show = (e: FocusEvent) => {
       if ((e.target as HTMLElement).matches?.(':focus-visible')) set(false)
     }
-    unfold.current = () => {
-      set(false)
+    // stay: header halaman yang ditinggalkan dibiarkan, karena halamannya sedang bergeser keluar.
+    unfold.current = (stay = false) => {
+      set(false, stay)
       byHand = false
       y = turn = scrollY
       down = false
@@ -120,7 +123,7 @@ export function GlassNav({
     window.addEventListener('focusin', show)
     window.addEventListener('resize', wide)
     return () => {
-      document.querySelector('main')?.removeAttribute('data-tucked')
+      current()?.removeAttribute('data-tucked')
       window.removeEventListener('scroll', scroll)
       window.removeEventListener('touchmove', hand)
       window.removeEventListener('wheel', hand)
@@ -129,7 +132,18 @@ export function GlassNav({
       window.removeEventListener('resize', wide)
     }
   }, [])
-  useLayoutEffect(() => unfold.current(), [path])
+  useLayoutEffect(() => unfold.current(true), [path])
+  // Lensa berangkat bersama halamannya, tidak menunggu alamatnya berganti.
+  useEffect(
+    () =>
+      onHead((to) => {
+        const next = tabs.indexOf(to)
+        if (next < 0) return
+        unfold.current(true)
+        if (goal.current !== next) glide(next)
+      }),
+    [glide],
+  )
   useLayoutEffect(() => {
     root.current!.classList.remove('going')
     root.current!.querySelectorAll('.under').forEach((l) => l.classList.remove('under'))
@@ -147,7 +161,8 @@ export function GlassNav({
       stretch = 0,
       frame = 0,
       wait = 0,
-      size = 1
+      size = 1,
+      tap: [number, number] | undefined
     const links = () => [...el.querySelectorAll<HTMLElement>('a[data-tab]')]
     const paint = () => {
       frame = 0
@@ -170,7 +185,9 @@ export function GlassNav({
       if (!frame) frame = requestAnimationFrame(paint)
     }
     const start = (e: TouchEvent) => {
-      if (e.touches.length > 1 || !glass.offsetWidth || reduced() || el.classList.contains('mini')) return
+      const mini = el.classList.contains('mini')
+      tap = mini && e.touches.length === 1 ? [e.touches[0].clientX, e.touches[0].clientY] : undefined
+      if (e.touches.length > 1 || !glass.offsetWidth || reduced() || mini) return
       if (!(e.target as HTMLElement).closest('a[data-tab]')) return
       clearTimeout(wait)
       box = el.getBoundingClientRect()
@@ -189,6 +206,17 @@ export function GlassNav({
       links().forEach((l) => l.classList.remove('under'))
     }
     const finish = (e: TouchEvent) => {
+      if (tap) {
+        // Bilah yang tertutup hanya dibuka. Halamannya tidak ikut bergulir atau diacak.
+        const t = e.changedTouches[0],
+          near = Math.hypot(t.clientX - tap[0], t.clientY - tap[1]) < 30
+        tap = undefined
+        if (e.type === 'touchend') {
+          e.preventDefault()
+          if (near) unfold.current()
+        }
+        return
+      }
       if (!box) return
       box = undefined
       cancelAnimationFrame(frame)
@@ -208,7 +236,14 @@ export function GlassNav({
       // Ditangani di sini supaya tekan lama tidak berubah menjadi menu tautan.
       e.preventDefault()
       // Lensa dan warna menu digambar dulu sebelum halaman baru menyita waktu.
-      requestAnimationFrame(() => setTimeout(() => latest.current.go(tabs[to])))
+      const calmed = performance.now()
+      requestAnimationFrame(() =>
+        setTimeout(() => {
+          // Diketuk selagi halaman masih meluncur turun: bilahnya baru saja menutup, jadi cukup dibuka.
+          if (to === mine && (el.classList.contains('mini') || calmed - sunk.current < 450)) unfold.current()
+          else latest.current.go(tabs[to])
+        }),
+      )
     }
     const menu = (e: Event) => e.preventDefault()
     el.addEventListener('touchstart', start, { passive: true })

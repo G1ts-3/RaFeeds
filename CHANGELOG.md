@@ -1,5 +1,17 @@
 # Catatan perubahan
 
+## v0.8.0
+
+### Ditambahkan
+- Postingan di profil kreator dibuka di pemutar gulir seperti TikTok. Geser ke atas untuk postingan berikutnya, video dan Live langsung berputar, dan album digeser ke samping.
+- Tombol untuk memutar layar menjadi mendatar atau tegak di pemutar video. Setelah pemutar ditutup, layar kembali mengikuti pengaturan HP.
+
+### Diperbaiki
+- Pindah menu lebih mulus. Keempat menu tetap siap di latar, jadi halaman sebelah sudah terlihat saat jari menggeser. Posisi gulir tiap menu juga bertahan.
+- Bilah menu yang tertutup hanya dibuka saat diketuk. Halaman tidak lagi melompat ke atas.
+- Geseran yang dimulai di atas video tidak lagi berhenti di tengah jalan.
+- Tombol di pemutar tidak lagi mengabaikan ketukan tepat setelah geseran cepat.
+
 ## v0.7.0
 
 ### Ditambahkan

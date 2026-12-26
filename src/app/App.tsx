@@ -1,14 +1,18 @@
 import {
   lazy,
+  memo,
+  startTransition,
   Suspense,
   useEffect,
   useCallback,
   useLayoutEffect,
+  useMemo,
+  useReducer,
   useRef,
   useState,
   useSyncExternalStore,
 } from 'react'
-import { Link, NavLink, Navigate, useLocation, useNavigate } from 'react-router'
+import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate, type Location } from 'react-router'
 import {
   Home,
   Compass,
@@ -25,7 +29,7 @@ import {
   Heart,
 } from 'lucide-react'
 import { useRegisterSW } from 'virtual:pwa-register/react'
-import { appName, useSession, isDrive, Session, useBack, warmRows } from './session'
+import { appName, useSession, isDrive, Live, Session, useBack, warmRows } from './session'
 import type { Source } from '../data/db'
 import { demo } from '../data/demo'
 import { drive, type Account, type Drive } from '../data/drive'
@@ -33,8 +37,19 @@ import { androidApp, connectAndroid, forgetAndroid, type Connection } from '../d
 import { Feed, Continue, Detail, feedStep, storyLimit } from '../features/feed'
 import { Update } from '../features/update'
 import { GlassNav } from '../ui/nav'
-import { nextQueue, prepare } from '../features/queue'
-import { ownsSwipe, reduced, settled, sideDrag, slideTo, tabs, Track } from '../ui/swipe'
+import {
+  land,
+  onSummon,
+  ownsSwipe,
+  park,
+  reduced,
+  sideDrag,
+  slides,
+  slideTo,
+  tabs,
+  Track,
+  whenStill,
+} from '../ui/swipe'
 import { Logo, Avatar, Dialog, Header, Empty } from '../ui/common'
 const loadPlayer = () => import('../features/player'),
   loadBrowse = () => import('../features/browse')
@@ -384,20 +399,104 @@ const useWide = () =>
     },
     () => desktop.matches,
   )
-const isFull = (kind: string) => ['video', 'story', 'live'].includes(kind)
-/** Bilah menu tidak ikut dipasang ulang saat halaman berganti, supaya animasinya tidak terputus. */
+const isFull = (kind: string) => ['video', 'story', 'live', 'lihat'].includes(kind)
+type View = { id: string; loc: Location; used: boolean }
+/** Channel atau video yang diminta lewat tautan membutuhkan halaman baru. */
+const asked = (loc: Location) => !!(loc.state?.channel || loc.state?.id)
+let serial = 0
+const spare = (path: string): View => {
+  const key = 'siap' + ++serial
+  return { id: key, used: false, loc: { pathname: path, search: '', hash: '', state: null, key } as Location }
+}
+/**
+ * Halaman menu dipasang sekali dan tetap hidup, seperti di aplikasi biasa. Tiap halaman memegang lokasinya sendiri,
+ * jadi pilihan dan posisinya tidak berubah saat alamat berganti. Video selalu baru supaya urutannya teracak lagi.
+ */
+function useViews() {
+  const loc = useLocation(),
+    [, redraw] = useReducer((n: number) => n + 1, 0),
+    [{ kept, names }] = useState(() => ({ kept: new Map<string, View>(), names: new Map<string, View>() })),
+    path = loc.pathname
+  let view: View = { id: loc.key, loc, used: true }
+  if (tabs.includes(path)) {
+    const old = kept.get(path),
+      free = old && !asked(loc) && !asked(old.loc) && (path !== '/video' || !old.used)
+    view = names.get(loc.key) ?? (free ? old : view)
+    view.used = true
+    names.set(loc.key, view)
+    kept.set(path, view)
+  }
+  useEffect(
+    () =>
+      onSummon((to) => {
+        if (kept.has(to)) return
+        kept.set(to, spare(to))
+        redraw()
+      }),
+    [kept],
+  )
+  const { source, version, channels } = useSession(),
+    ready = channels.length > 0
+  useEffect(() => {
+    let live = true,
+      timer = 0
+    // Menu yang belum dibuka disiapkan satu per satu saat senggang.
+    const fill = () => {
+      if (!live || !slides()) return
+      const to = tabs.find((t) => !kept.has(t))
+      if (!to) return
+      whenStill(() => {
+        if (!live || kept.has(to)) return
+        kept.set(to, spare(to))
+        startTransition(redraw)
+        timer = window.setTimeout(() => {
+          park()
+          fill()
+        }, 500)
+      })
+    }
+    whenStill(() => {
+      if (!live) return
+      const old = kept.get('/video')
+      if (old?.used && path !== '/video') {
+        kept.delete('/video')
+        startTransition(redraw)
+      }
+      if (tabs.includes(path) && ready) timer = window.setTimeout(fill, 1500)
+    })
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
+  }, [path, loc.key, kept, ready, source, version])
+  const list = [...kept.values()]
+  if (!list.includes(view)) list.push(view)
+  return { view, list }
+}
+/** Berjalan sebelum efek halaman, supaya posisi gulir halaman lama tercatat lebih dulu. */
+function Landing({ id, path }: { id: string; path: string }) {
+  useLayoutEffect(() => land(id), [id, path])
+  return null
+}
 function Shell() {
   const { source, leave, renew } = useSession(),
     loc = useLocation(),
     nav = useNavigate(),
     path = loc.pathname,
     [, kind] = path.split('/'),
-    full = isFull(kind)
+    full = isFull(kind),
+    { view, list } = useViews(),
+    wide = useWide()
+  // Halaman lain disiapkan di latar supaya pindah menu tidak menunggu unduhan kode.
+  useEffect(() => {
+    void loadBrowse().catch(() => {})
+    void loadPlayer().catch(() => {})
+  }, [])
   const go = (url: string) => {
     if (path !== url) slideTo(path, url, () => nav(url))
-    else if (url !== '/' && url !== '/jelajah') nav(url)
+    else if (url === '/video') nav(url)
     else if (scrollY > 8) window.scrollTo({ top: 0, behavior: reduced() ? 'auto' : 'smooth' })
-    else renew(url === '/' ? 'feed' : 'explore')
+    else if (url !== '/koleksi') renew(url === '/' ? 'feed' : 'explore')
   }
   return (
     <div className={full ? 'immersive' : 'shell'}>
@@ -427,32 +526,56 @@ function Shell() {
           }
         />
       )}
-      <Page key={loc.key} />
+      <Landing id={view.id} path={path} />
+      {list.map((v) => (
+        <Routes key={v.id} location={v.loc}>
+          <Route path="*" element={<Page id={v.id} live={v === view} />} />
+        </Routes>
+      ))}
+      {wide && !full && kind !== 'post' && <Aside />}
     </div>
   )
 }
-function Page() {
-  const wide = useWide()
-  const { channels, source, busy, memory, prefs, version, renew, mix, order } = useSession()
+function Aside() {
+  const { channels } = useSession()
+  return (
+    <aside>
+      <Continue compact />
+      <h2>Kreator terbaru</h2>
+      {channels.slice(0, 6).map((c) => (
+        <Link key={c.id} className="author" to={'/kreator/' + c.id}>
+          <Avatar c={c} />
+          <span>
+            <b>{c.name}</b>
+            <small>
+              @{c.handle} · {c.count} arsip
+            </small>
+          </span>
+        </Link>
+      ))}
+      <Link className="privacyLink" to="/privasi">
+        <ShieldCheck size={16} />
+        Privasi dan data
+      </Link>
+    </aside>
+  )
+}
+const Page = memo(function Page({ id: view, live }: { id: string; live: boolean }) {
+  const { source, busy, memory, version, renew, mix, order } = useSession()
   const loc = useLocation(),
     nav = useNavigate(),
     back = useBack(),
     path = loc.pathname,
+    tab = tabs.includes(path),
     main = useRef<HTMLElement>(null)
   const [, kind, id] = path.split('/')
   const full = isFull(kind)
-  // Halaman lain disiapkan di latar supaya pindah menu tidak menunggu unduhan kode.
-  useEffect(() => {
-    void loadBrowse().catch(() => {})
-    void loadPlayer().catch(() => {})
-  }, [])
-  useLayoutEffect(settled, [loc.key])
   const pull = useRef<HTMLDivElement>(null),
     fresh = useRef(renew)
   fresh.current = renew
   // Isi menu lain disiapkan saat senggang.
   useEffect(() => {
-    if (!tabs.includes(path)) return
+    if (!tab || !live) return
     const timer = setTimeout(
       () =>
         warmRows(source, version, [
@@ -463,21 +586,12 @@ function Page() {
       900,
     )
     return () => clearTimeout(timer)
-  }, [source, version, path, mix, order])
-  useEffect(() => {
-    if (full || !source.prefetch || prefs.saver) return
-    const timer = setTimeout(() => {
-      nextQueue(source)
-        .then((ids) => prepare(source, ids.slice(0, 2)))
-        .catch(() => {})
-    }, 2500)
-    return () => clearTimeout(timer)
-  }, [source, full, prefs.saver, version])
+  }, [source, version, tab, live, mix, order])
   useEffect(() => {
     const el = main.current
-    if (!el || !tabs.includes(path) || path === '/video') return
-    let touch: Track | null = null
-    const drag = sideDrag(el, path, (to) => nav(to))
+    if (!el || !tab || path === '/video') return
+    let touch: Track | null = null,
+      drag: ReturnType<typeof sideDrag> | undefined
     // Tarik ke bawah dari puncak halaman untuk mengacak ulang.
     const where = path === '/' ? 'feed' : path === '/jelajah' ? 'explore' : undefined
     let top = false,
@@ -490,7 +604,22 @@ function Page() {
       ring.style.transform = dy > 0 ? `translate(-50%, ${d}px) rotate(${d * 4}deg)` : ''
       ring.style.opacity = dy > 0 ? String(Math.min(1, d / 50)) : ''
     }
+    const passive = { passive: true }
+    // Video di bawah jari bisa dilepas di tengah geseran. Gerakannya didengar langsung dari elemen itu,
+    // karena elemen yang sudah lepas tidak lagi meneruskannya ke halaman.
+    let held: EventTarget | null = null
+    const drop = () => {
+      held?.removeEventListener('touchmove', move as EventListener)
+      held?.removeEventListener('touchend', end as EventListener)
+      held?.removeEventListener('touchcancel', end as EventListener)
+      held = null
+    }
     const start = (e: TouchEvent) => {
+      drop()
+      held = e.target
+      held?.addEventListener('touchmove', move as EventListener, passive)
+      held?.addEventListener('touchend', end as EventListener, passive)
+      held?.addEventListener('touchcancel', end as EventListener, passive)
       touch = e.touches.length > 1 ? null : new Track(e.touches[0].clientX, e.touches[0].clientY)
       // Album dan baris geser memegang arah samping. Tarikan ke bawah tetap milik halaman.
       owned = ownsSwipe(e.target, el)
@@ -505,36 +634,34 @@ function Page() {
       }
       touch.move(e.touches[0].clientX, e.touches[0].clientY, e.timeStamp)
       if (touch.axis === 'x') {
-        if (!owned) drag.move(touch.dx)
+        if (!owned) (drag ??= sideDrag(path, (to) => nav(to))).move(touch.dx)
       } else if (touch.axis === 'y' && top) tug(scrollY <= 0 ? touch.dy : 0)
     }
     const end = (e: TouchEvent) => {
+      if (!e.touches.length) drop()
       if (touch?.axis === 'x') {
         if (owned) return
         touch.release(e.timeStamp)
-        drag.end(e.type === 'touchend' ? touch.dx : 0, touch.speed)
+        drag?.end(touch.dx, e.type === 'touchend' ? touch.speed : 0)
+        drag = undefined
       } else if (touch?.axis === 'y' && top) {
         tug(0)
         if (where && scrollY <= 0 && touch.dy > 150 && e.type === 'touchend') fresh.current(where)
       }
       touch = null
     }
-    const passive = { passive: true }
     el.addEventListener('touchstart', start, passive)
-    el.addEventListener('touchmove', move, passive)
-    el.addEventListener('touchend', end, passive)
-    el.addEventListener('touchcancel', end, passive)
     return () => {
+      drop()
       el.removeEventListener('touchstart', start)
-      el.removeEventListener('touchmove', move)
-      el.removeEventListener('touchend', end)
-      el.removeEventListener('touchcancel', end)
     }
-  }, [path, nav])
+  }, [path, tab, nav])
   useLayoutEffect(() => {
+    // Halaman menu tetap terpasang dan posisinya dipulihkan saat ditampilkan lagi.
+    if (tab) return
     const key = 'scroll:' + loc.key
     const old = memory.get(key) as { y: number; index: number; anchor?: string; delta?: number } | undefined
-    const root = document.querySelector('main')!
+    const root = main.current!
     let done = false
     const restore = () => {
       const elements = Array.from(root.querySelectorAll<HTMLElement>('article'))
@@ -578,78 +705,56 @@ function Page() {
         index: Array.from(root.querySelectorAll('button,a,input,select')).indexOf(document.activeElement!),
       })
     }
-  }, [loc.key, memory])
+  }, [loc.key, memory, tab])
   useEffect(() => {
+    if (!live) return
     function escape(e: KeyboardEvent) {
       if (e.key === 'Escape' && path !== '/' && !document.querySelector('dialog[open]')) back()
     }
     window.addEventListener('keydown', escape)
     return () => window.removeEventListener('keydown', escape)
-  }, [back, path])
-  let view
-  if (full) view = <Player kind={kind} id={id} />
-  else
+  }, [back, path, live])
+  // Isi halaman tidak ikut digambar ulang saat halamannya hanya ditampilkan atau disembunyikan.
+  const content = useMemo(() => {
+    if (full) return <Player kind={kind} id={id} />
     switch (path) {
       case '/':
-        view = <Feed />
-        break
+        return <Feed />
       case '/jelajah':
-        view = <Explore />
-        break
+        return <Explore />
       case '/koleksi':
-        view = <Library />
-        break
+        return <Library />
       case '/pengaturan':
-        view = <Preferences />
-        break
+        return <Preferences />
       case '/pengaturan/sumber':
-        view = <SourcePage />
-        break
+        return <SourcePage />
       default:
-        view = kind === 'kreator' ? <Profile id={id} /> : kind === 'post' ? <Detail id={id} /> : <Empty />
+        return kind === 'kreator' ? <Profile id={id} /> : kind === 'post' ? <Detail id={id} /> : <Empty />
     }
+  }, [full, kind, id, path])
   return (
-    <>
-      <main
-        ref={main}
-        tabIndex={-1}
-        className={'main' + (tabs.includes(path) ? ' swipes' : '')}
-        key={loc.key}
-      >
-        <div ref={pull} className="pull" aria-hidden="true">
-          <RefreshCw size={20} />
+    <main
+      ref={main}
+      tabIndex={-1}
+      className={'main' + (tab ? ' swipes' : '') + (full ? ' full' : '')}
+      data-page={view}
+      data-path={path}
+      data-at="off"
+    >
+      <div ref={pull} className="pull" aria-hidden="true">
+        <RefreshCw size={20} />
+      </div>
+      {busy && (
+        <div className="status" role="status">
+          {busy}
         </div>
-        {busy && (
-          <div className="status" role="status">
-            {busy}
-          </div>
-        )}
-        {view}
-      </main>
-      {wide && !full && kind !== 'post' && (
-        <aside>
-          <Continue compact />
-          <h2>Kreator terbaru</h2>
-          {channels.slice(0, 6).map((c) => (
-            <Link key={c.id} className="author" to={'/kreator/' + c.id}>
-              <Avatar c={c} />
-              <span>
-                <b>{c.name}</b>
-                <small>
-                  @{c.handle} · {c.count} arsip
-                </small>
-              </span>
-            </Link>
-          ))}
-          <Link className="privacyLink" to="/privasi">
-            <ShieldCheck size={16} />
-            Privasi dan data
-          </Link>
-        </aside>
       )}
-    </>
+      <Live value={live}>
+        <Suspense fallback={null}>{content}</Suspense>
+      </Live>
+    </main>
   )
-}
+})
 export default function App() {
   const loc = useLocation(),
     nav = useNavigate()

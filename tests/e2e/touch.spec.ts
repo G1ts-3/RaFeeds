@@ -49,7 +49,7 @@ test('F02 V01 V04 · sentuhan, tahan, gerakan dikurangi', async ({ page, context
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   await page.getByRole('button', { name: 'Tutup' }).tap()
   await page.getByRole('link', { name: 'Video', exact: true }).tap()
-  const copy = page.locator('.panel.on .copy')
+  const copy = page.locator('main[data-at=on] .panel.on .copy')
   const opening = await copy.innerText()
   await page.waitForTimeout(450)
   for (let i = 0; i < 30; i++) {
@@ -259,7 +259,7 @@ test('F12 · header dan bilah menu menutup saat digulir', async ({ page, context
             const nav = document.querySelector('nav')!.getBoundingClientRect()
             all.push([
               document.querySelector('.glass')!.getBoundingClientRect().right - nav.left,
-              document.querySelector('.bar')!.getBoundingClientRect().bottom,
+              document.querySelector('main[data-at=on] .bar')!.getBoundingClientRect().bottom,
             ])
             if (performance.now() - begin < 1300) requestAnimationFrame(step)
             else done(all)
@@ -307,4 +307,142 @@ test('F12 · header dan bilah menu menutup saat digulir', async ({ page, context
   await page.getByRole('link', { name: 'Jelajah', exact: true }).tap()
   await expect(page).toHaveURL(/jelajah$/)
   await expect(nav).not.toHaveClass(/mini/)
+})
+test('F13 · halaman sebelah ikut tergeser, bilah yang tertutup hanya dibuka', async ({
+  page,
+  context,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'Injeksi sentuhan menggunakan CDP Chromium.')
+  const cdp = await context.newCDPSession(page)
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x = 0, y = 0) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Coba demo' }).tap()
+  await page.locator('article').first().waitFor()
+  // Keempat menu disiapkan sendiri saat senggang.
+  await expect(page.locator('main')).toHaveCount(4, { timeout: 8000 })
+  const left = (path: string) =>
+    page
+      .locator('main[data-path="' + path + '"]')
+      .evaluate((el) => Math.round(el.getBoundingClientRect().left))
+  await page.evaluate(() => scrollTo(0, 300))
+  const drag = async (dx: number) => {
+    await touch('touchStart', 200, 120)
+    for (let i = 1; i <= 8; i++) {
+      await touch('touchMove', 200 + (dx * i) / 8, 120)
+      await page.waitForTimeout(16)
+    }
+  }
+  await drag(-80)
+  expect(await left('/jelajah')).toBe((await left('/')) + 390)
+  await page.waitForTimeout(150)
+  await touch('touchMove', 199, 120)
+  await touch('touchEnd')
+  await page.waitForTimeout(450)
+  await expect(page).toHaveURL(/4173\/$/)
+  expect(await left('/')).toBe(0)
+  await drag(-160)
+  await touch('touchEnd')
+  await expect(page).toHaveURL(/jelajah$/)
+  await page.waitForTimeout(450)
+  expect(await left('/jelajah')).toBe(0)
+  expect(await page.evaluate(() => scrollY)).toBe(0)
+  // Posisi Beranda bertahan.
+  await page.getByRole('link', { name: 'Beranda', exact: true }).tap()
+  await page.waitForTimeout(500)
+  expect(await page.evaluate(() => scrollY)).toBe(300)
+  // Ketukan tepat setelah menggulir turun tidak melempar halaman ke atas, walau jarinya sedikit bergeser.
+  const pull = async (dy: number) => {
+    const from = dy < 0 ? 600 : 250
+    await touch('touchStart', 6, from)
+    for (let i = 1; i <= 10; i++) {
+      await touch('touchMove', 6, from + (dy * i) / 10)
+      await page.waitForTimeout(16)
+    }
+    await page.waitForTimeout(100)
+    await touch('touchEnd')
+  }
+  const nav = page.locator('nav')
+  for (const wait of [0, 700]) {
+    await pull(-260)
+    await expect(nav).toHaveClass(/mini/)
+    await page.waitForTimeout(wait)
+    const y = await page.evaluate(() => scrollY),
+      box = (await nav.boundingBox())!
+    await touch('touchStart', box.x + 30, box.y + 30)
+    await touch('touchMove', box.x + 38, box.y + 22)
+    await touch('touchEnd')
+    await expect(nav).not.toHaveClass(/mini/)
+    await page.waitForTimeout(700)
+    expect(await page.evaluate(() => scrollY)).toBe(y)
+  }
+  // Terbuka: ketukan berikutnya naik ke atas, dan di puncak mengacak ulang.
+  await page.getByRole('link', { name: 'Beranda', exact: true }).tap()
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0)
+})
+test('F14 · postingan profil digulir terus, album digeser ke samping', async ({
+  page,
+  context,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'Injeksi sentuhan menggunakan CDP Chromium.')
+  const cdp = await context.newCDPSession(page)
+  const swipe = async (dx: number, dy: number) => {
+    const x = dx < 0 ? 300 : 120,
+      y = dy < 0 ? 560 : 260
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+    for (let i = 1; i <= 6; i++) {
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: x + (dx * i) / 6, y: y + (dy * i) / 6 }],
+      })
+      await page.waitForTimeout(16)
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await page.waitForTimeout(450)
+  }
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Coba demo' }).tap()
+  await page.locator('[data-post=A] .author').tap()
+  const tiles = page.locator('main[data-at=on] .tile')
+  await expect(tiles.first()).toBeVisible()
+  const order = await tiles.evaluateAll((all) =>
+    all.filter((t) => t.getAttribute('href')!.startsWith('/lihat/')).map((t) => t.getAttribute('data-tile')),
+  )
+  await page.locator('main[data-at=on] [data-tile=A]').tap()
+  await expect(page).toHaveURL(/lihat\/A$/)
+  const on = page.locator('main[data-at=on] .panel.on')
+  await expect(on.locator('.count')).toHaveText('1/4')
+  await page.waitForTimeout(400)
+  await swipe(-220, 0)
+  await expect(on.locator('.count')).toHaveText('2/4')
+  await swipe(220, 0)
+  await expect(on.locator('.count')).toHaveText('1/4')
+  // Ketukan pada foto membukanya untuk diperbesar.
+  await page.touchscreen.tap(190, 400)
+  const box = page.getByRole('dialog', { name: 'Media layar penuh' })
+  await expect(box).toBeVisible()
+  await page.waitForTimeout(300)
+  await page.goBack()
+  await expect(box).toHaveCount(0)
+  await expect(page).toHaveURL(/lihat\/A$/)
+  const at = order.indexOf('A'),
+    way = at < order.length - 1 ? 1 : -1
+  const caption = await on.locator('.copy').innerText()
+  expect(order.length).toBeGreaterThan(1)
+  await swipe(0, way * -260)
+  await expect(on.locator('.copy')).not.toHaveText(caption, { useInnerText: true })
+
+  await on.getByRole('button', { name: 'Kembali' }).tap()
+  await expect(page).toHaveURL(/kreator/)
+  // Video di profil langsung berputar tanpa tombol putar.
+  await page.goto('/')
+  await page.locator('[data-post=C] .author').tap()
+  await page.locator('main[data-at=on] [data-tile=C]').tap()
+  await expect(page).toHaveURL(/lihat\/C$/)
+  await expect
+    .poll(() => page.locator('video').evaluate((v: HTMLVideoElement) => v.currentTime))
+    .toBeGreaterThan(0)
+  await expect(on.locator('.playBadge')).toHaveCount(0)
 })

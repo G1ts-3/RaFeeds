@@ -155,6 +155,17 @@ Belum diuji langsung di Samsung A15 atau Android 15.
 - Hasil: 26 unit dan 15 E2E Chromium lulus, bundel aplikasi dan RangeStream lulus. Di Redmi (Android 12) lebar bilah 369→64→369 px dalam sekitar 310 ms, tanpa gerakan mundur dan tanpa tugas panjang. Jeda antar-frame terlama 49 ms.
 - Belum diuji: Samsung A15 (Android 15), E2E WebKit, dan pemasangan pembaruan dari dalam aplikasi.
 
+## Versi 0.8.0 · pemutar profil, halaman menu tetap hidup (26 Desember 2026)
+
+- `src/ui/swipe.ts` dan `src/app/App.tsx`: halaman menu dipasang sekali (`useViews`) dan memegang lokasinya sendiri lewat `Routes location`. Peran tiap `main` ada di `data-at`: `on` (digulir), `side` (melayang, siap digeser), `off` (tidak digambar). Geseran mulai di kompositor, navigasi menyusul. Di aplikasi, halaman lain menunggu di samping layar dalam keadaan sudah tergambar (`park`). Halaman Video selalu baru supaya urutannya teracak. Di lebar 600 px ke atas halaman diganti langsung tanpa geseran.
+- Rute `/lihat/:id` (`ReelPlayer`) memutar isi satu profil dengan urutan dan pilihan yang sama seperti grid. Story tetap memakai pemutar Story.
+- Putar layar: `src/ui/turn.ts`, dan `/screen/landscape|portrait|auto` di `MainActivity.java`.
+- Bilah menu yang tertutup ditangani di `touchend`. Ketukan sampai 450 ms setelah guliran turun hanya membuka bilah.
+- Hasil: 26 unit dan 17 E2E Chromium lulus (F13 dan F14 baru), bundel aplikasi dan RangeStream lulus. Di Redmi (Android 12), jeda sebelum halaman bergeser turun dari sekitar 100 ms menjadi 33 ms (ketuk) dan 5 ms (geser). Frame hilang per perpindahan turun dari 2,5 menjadi 0,9 (ketuk) dan dari 3,6 menjadi 1,6 (geser). Jeda terlama masih 94 ms.
+- Video yang belum sempat disiapkan mulai berputar setelah 2 sampai 3 detik saat koneksi HP lambat (RTT rata-rata 255 ms).
+- Belum diuji: Samsung A15 (Android 15), E2E WebKit, putar layar di browser, dan pemasangan pembaruan dari dalam aplikasi.
+- Diketahui: Story yang berisi lebih dari satu media (28 di arsip) hanya menampilkan media pertamanya.
+
 ## Pekerjaan lanjutan
 
 Konfigurasi Drive hanya melalui `.env.local` sesuai [panduan setup](docs/13-SETUP-RILIS.md). Scope awal drive.file tidak dinaikkan otomatis. Gunakan folder Kreator yang sudah ditinjau. Folder campuran dan Ruang Oshi tidak didukung. File tanpa bukti kanal ditampilkan dalam daftar tinjauan. Perbaikan pemetaan file tak dikenal secara manual masih terbatas. Cakupan perubahan Drive, konflik metadata lanjutan, pemulihan posisi setelah otorisasi ulang, dan pembaruan bertahap pada arsip besar masih perlu validasi.

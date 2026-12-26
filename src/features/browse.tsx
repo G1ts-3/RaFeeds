@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Camera, RefreshCw } from 'lucide-react'
 import { useArrived } from '../ui/swipe'
 import { makeFace } from '../ui/media'
@@ -197,7 +197,11 @@ export function Profile({ id }: { id: string }) {
   )
   const chosen = options.find((o) => o.id === choice)
   const visible = channel ? members.filter((m) => m.id === channel) : members
-  const rows = useRows({ channels: visible.map((m) => m.id), type })
+  const ids = visible.map((m) => m.id),
+    key = ids.join()
+  const rows = useRows({ channels: ids, type })
+  // Postingan di grid dibuka di pemutar gulir, dengan urutan dan pilihan yang sama.
+  const reel = useMemo(() => ({ channels: key.split(','), type, count: rows.count }), [key, type, rows.count])
   if (!c) return <Empty />
   const shown = members.find((m) => m.id === channel) ?? c
   function confirm() {
@@ -266,7 +270,7 @@ export function Profile({ id }: { id: string }) {
         )}
       </div>
       <Types active={type} set={setType} types={visible.flatMap((m) => m.types)} />
-      {list ? rows.items.map((p) => <Card p={p} key={p.id} />) : <Grid items={rows.items} />}
+      {list ? rows.items.map((p) => <Card p={p} key={p.id} />) : <Grid items={rows.items} reel={reel} />}
       <Pager {...rows} />
       {face && (
         <Dialog title="Foto profil" close={() => setFace(false)}>

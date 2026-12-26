@@ -1150,7 +1150,7 @@ input[type='date'] {
   border-radius: 12px;
   margin-bottom: 8px;
 }
-.immersive .main {
+.main.full {
   padding: 0;
 }
 .liveView {
@@ -1213,7 +1213,6 @@ input[type='date'] {
   background: #222;
 }
 .stage video,
-.stage > .picture,
 .touchPlane {
   position: absolute;
   inset: 0;
@@ -1553,7 +1552,7 @@ input[type='date'] {
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .main > :not(.status) {
+  .main:not(.swipes) > :not(.status) {
     animation: viewFade 0.16s ease-out;
   }
   nav a:active,
@@ -1666,34 +1665,66 @@ input[type='date'] {
     --muted: #d5dedb;
     --accent: #75e2bf;
   }
-  .immersive > nav ~ main .viewerBottom {
+  nav ~ main.full .viewerBottom {
     padding-bottom: calc(var(--nav) + 48px);
   }
-  .immersive > nav ~ main .sideActions {
+  nav ~ main.full .sideActions {
     bottom: calc(var(--nav) + 46px);
   }
-  .immersive > nav ~ main .seek {
+  nav ~ main.full .seek {
     bottom: calc(var(--nav) - 4px);
   }
 }
-.ghost {
+/* Halaman menu tetap terpasang. Yang tidak dibuka menunggu di luar layar tanpa digambar. */
+main[data-at='off'],
+main[data-at='side'] {
   position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+}
+main[data-at='off'] {
+  left: -300vw;
+  content-visibility: hidden;
+}
+@supports not (content-visibility: hidden) {
+  main[data-at='off'] {
+    visibility: hidden;
+  }
+}
+@media (max-width: 599px) {
+  html,
+  body {
+    overflow-x: clip;
+  }
+  .swipes {
+    will-change: transform;
+  }
+  .swipes.full {
+    height: 100dvh;
+  }
+}
+/* Isi satu postingan di pemutar. Album digeser ke samping. */
+.album,
+.leaf,
+.leaf > .picture {
+  position: absolute;
   inset: 0;
-  z-index: 7;
-  max-width: none;
-  overflow: hidden;
-  background: var(--bg);
-  pointer-events: none;
+  width: 100%;
+  height: 100%;
 }
-html[data-slide],
-html[data-slide] body {
-  overflow-x: clip;
+.album {
+  transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
 }
-html[data-slide] main {
-  will-change: transform;
+.leaf {
+  inset: 0 auto auto 0;
 }
-html[data-slide] .main > :not(.status) {
-  animation: none;
+.count {
+  width: fit-content;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: #0f1315a8;
+  font-size: 0.8rem;
 }
 @media (prefers-reduced-motion: no-preference) {
   .picture img.fade {

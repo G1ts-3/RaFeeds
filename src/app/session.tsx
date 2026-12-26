@@ -286,6 +286,9 @@ export function useCore() {
 export const useMark = (id: string) => usePick(useCore().marks, (all) => all[id]) as Mark | undefined
 export const useMarks = () => usePick(useCore().marks, (all) => all)
 export const useFace = (key: string) => usePick(useCore().faces, (all) => all[key])
+/** False untuk halaman menu yang terpasang tetapi tidak sedang dibuka. */
+export const Live = createContext(true)
+export const useLive = () => useContext(Live)
 export function useRemember<T>(field: string, fallback: T) {
   const { memory } = useCore()
   const key = useLocation().key + ':' + field
@@ -418,13 +421,26 @@ export function useRows(filter: Filter, limit = 18, mix?: Mix) {
           setPos({ key, pages: pages + 1 })
         }
       : undefined
-  return { ...state, next }
+  return { ...state, next, count: limit * pages }
 }
 export function usePost(id?: string) {
   const { source, version } = useSession()
-  const [state, set] = useState<{ post?: Post; loading: boolean }>({ loading: true })
+  // Postingan yang baru saja tampil di daftar langsung dipakai, tanpa menunggu pembacaan.
+  const near = () =>
+    id && known.get(source)?.version === version ? known.get(source)!.posts.get(id) : undefined
+  const [state, set] = useState<{ post?: Post; loading: boolean }>(() => {
+    const post = near()
+    return { post, loading: !post }
+  })
+  const look = useRef(near)
+  look.current = near
   useEffect(() => {
     let active = true
+    const post = look.current()
+    if (post) {
+      set((old) => (old.post === post ? old : { post, loading: false }))
+      return
+    }
     async function load() {
       const key = id && (await source.db.get('sync', 'alias:' + id))
       const post = id ? await source.db.get('posts', typeof key === 'string' ? key : id) : undefined

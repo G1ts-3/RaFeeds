@@ -1,19 +1,82 @@
-import { useEffect, useMemo, useRef, useState, useCallback, type ReactNode, type TouchEvent } from 'react'
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useCallback,
+  type ReactNode,
+  type RefObject,
+  type TouchEvent,
+} from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
-import { ArrowLeft, Play, Pause, Volume2, VolumeX, Minimize, Maximize, X } from 'lucide-react'
-import { dateLabel, day, fmt, platforms, profileKey, resume, video, type Post } from '../domain/model'
-import { useCore, useMark, usePost, useSession, useBack, useRows, useRemember } from '../app/session'
+import {
+  ArrowLeft,
+  Play,
+  Pause,
+  Volume2,
+  VolumeX,
+  Minimize,
+  Maximize,
+  RectangleHorizontal,
+  RectangleVertical,
+  X,
+} from 'lucide-react'
+import {
+  dateLabel,
+  day,
+  fmt,
+  platforms,
+  profileKey,
+  resume,
+  video,
+  type Asset,
+  type Mark,
+  type Post,
+} from '../domain/model'
+import { useCore, useLive, useMark, usePost, useSession, useBack, useRows, useRemember } from '../app/session'
 import { Avatar, Empty, Header, Dialog } from '../ui/common'
 import { Picture, useMedia, MediaError } from '../ui/media'
-import { Actions, Author, storyLimit } from './feed'
+import { Actions, Author, inReel, storyLimit, type Reel } from './feed'
+import { Lightbox } from './lightbox'
 import { nextQueue, prepare, shuffle } from './queue'
 import { setMuted, useMuted } from '../ui/focus'
 import { reduced as calm, sideDrag, Track, useArrived } from '../ui/swipe'
+import { turn, turnable, useFlat, useUpright } from '../ui/turn'
+/** Album di slide yang sedang tampil. Deck menggesernya mengikuti jari. */
+type Album = { el: HTMLElement; at: number; count: number; go: (n: number) => void }
 function useSeen(p: Post, active = true) {
   const { mark } = useSession()
   useEffect(() => {
     if (active) mark(p.id, { seen: Date.now() })
   }, [mark, p.id, active])
+}
+/** Menyimpan posisi menonton Live, supaya bisa dilanjutkan dari pemutar mana pun. */
+function keepProgress(el: HTMLVideoElement, p: Post, a: Asset, mark: (id: string, change: Mark) => void) {
+  const save = () => {
+    if (!el.currentTime || !Number.isFinite(el.duration)) return
+    mark(p.id, {
+      progress: {
+        id: a.id,
+        version: a.version,
+        time: el.ended ? 0 : el.currentTime,
+        duration: el.duration,
+        updated: Date.now(),
+      },
+    })
+  }
+  const timer = setInterval(() => {
+    if (!el.paused) save()
+  }, 10000)
+  const events = ['pause', 'seeked', 'ended']
+  window.addEventListener('pagehide', save)
+  events.forEach((e) => el.addEventListener(e, save))
+  return () => {
+    clearInterval(timer)
+    save()
+    window.removeEventListener('pagehide', save)
+    events.forEach((e) => el.removeEventListener(e, save))
+  }
 }
 function Live({ p, from }: { p: Post; from?: number }) {
   const { mark, prefs } = useCore(),
@@ -29,43 +92,17 @@ function Live({ p, from }: { p: Post; from?: number }) {
   useEffect(() => {
     const el = ref.current
     if (!el || !src) return
-    const save = () => {
-      if (!el.currentTime || !Number.isFinite(el.duration)) return
-      mark(p.id, {
-        progress: {
-          id: a.id,
-          version: a.version,
-          time: el.ended ? 0 : el.currentTime,
-          duration: el.duration,
-          updated: Date.now(),
-        },
-      })
-    }
     const hide = () => {
-      if (document.hidden) {
-        el.pause()
-        save()
-      }
+      if (document.hidden) el.pause()
     }
-    const timer = setInterval(() => {
-      if (!el.paused) save()
-    }, 10000)
+    const done = keepProgress(el, p, a, mark)
     document.addEventListener('visibilitychange', hide)
-    window.addEventListener('pagehide', save)
-    el.addEventListener('pause', save)
-    el.addEventListener('seeked', save)
-    el.addEventListener('ended', save)
     return () => {
-      clearInterval(timer)
-      save()
+      done()
       el.pause()
       document.removeEventListener('visibilitychange', hide)
-      window.removeEventListener('pagehide', save)
-      el.removeEventListener('pause', save)
-      el.removeEventListener('seeked', save)
-      el.removeEventListener('ended', save)
     }
-  }, [a, p.id, mark, src])
+  }, [a, p, mark, src])
   const [offset, setOffset] = useState(prefs.saver ? 0 : at)
   function play(time: number) {
     setOffset(time)
@@ -147,8 +184,12 @@ function Slide({
   setMuted,
   index,
   count,
+  title,
+  album,
 }: {
   p: Post
+  title?: string
+  album?: RefObject<Album | undefined>
   active: boolean
   filled: () => void
   from?: number
@@ -161,10 +202,18 @@ function Slide({
   index: number
   count: number
 }) {
-  const { prefs } = useSession(),
-    a = p.assets[0],
+  const { prefs, notify, mark, marks } = useCore(),
+    replay = p.kind === 'live',
+    [at, setAt] = useState(0),
+    len = story ? 1 : p.assets.length,
+    n = Math.min(at, len - 1),
+    a = p.assets[n],
     isVideo = video(a),
-    back = useBack()
+    back = useBack(),
+    live = useLive(),
+    flat = useFlat(),
+    [zoom, setZoom] = useState<string>(),
+    strip = useRef<HTMLDivElement>(null)
   const reduced = calm()
   const [requested, request] = useState(!prefs.saver && !reduced),
     [paused, pause] = useState(!requested)
@@ -178,19 +227,37 @@ function Slide({
     [buffer, buffering] = useState(false)
   const [visible, reveal] = useState(false)
   // Pemutar baru dinyalakan setelah halaman selesai bergeser. Pratinjaunya sudah tampil lebih dulu.
-  const arrived = useArrived()
+  const arrived = useArrived(live)
   const { src, error } = useMedia(isVideo ? a : undefined, requested && active && arrived)
   const el = useRef<HTMLVideoElement>(null),
     start = useRef([0, 0, 0]),
-    playing = active && !paused && !held && !hidden && !caption
+    playing = active && live && !paused && !held && !hidden && !caption
+  const change = useCallback(
+    (to: number) => {
+      if (to < 0 || to >= len) return
+      setAt(to)
+      if (to === n) return
+      reveal(false)
+      seek(0)
+      fail('')
+      buffering(false)
+      setDuration(p.assets[to].duration || 6)
+    },
+    [len, n, p.assets],
+  )
+  useLayoutEffect(() => {
+    if (!album || !active) return
+    album.current = len > 1 ? { el: strip.current!, at: n, count: len, go: change } : undefined
+  }, [album, active, len, n, change])
   const toggle = () => {
     request(true)
     pause(!paused)
   }
-  useSeen(p, active)
+  useSeen(p, active && arrived)
   // Slide yang ditinggalkan kembali ke awal, siap dibuka lagi.
   useEffect(() => {
     if (active) return
+    setAt(0)
     reveal(false)
     seek(0)
     fail('')
@@ -206,7 +273,7 @@ function Slide({
   }, [active, isVideo, filled])
   function progress(v: HTMLVideoElement) {
     const end = v.buffered.length ? v.buffered.end(v.buffered.length - 1) : 0
-    if (told.current || !v.duration || end < Math.min(v.duration - 0.5, v.currentTime + 10)) return
+    if (told.current || !v.duration || end < Math.min(v.duration - 0.5, v.currentTime + 4)) return
     told.current = true
     filled()
   }
@@ -230,6 +297,10 @@ function Slide({
     }
   }, [src, playing])
   useEffect(() => {
+    const v = el.current
+    if (replay && v && src) return keepProgress(v, p, a, mark)
+  }, [replay, src, p, a, mark])
+  useEffect(() => {
     if (!story || !playing || isVideo || reduced) return
     let last = performance.now()
     const t = setInterval(() => {
@@ -247,11 +318,17 @@ function Slide({
     function key(e: KeyboardEvent) {
       if (
         !active ||
+        !live ||
         caption ||
         e.target instanceof HTMLInputElement ||
-        document.querySelector('dialog[open]')
+        document.querySelector('dialog[open], .lightbox')
       )
         return
+      if (len > 1 && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+        e.preventDefault()
+        change(n + (e.key === 'ArrowRight' ? 1 : -1))
+        return
+      }
       if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
         e.preventDefault()
         next()
@@ -268,7 +345,7 @@ function Slide({
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [active, caption, hasPrev, next, prev])
+  }, [active, live, caption, hasPrev, next, prev, change, len, n])
   function finish(e: TouchEvent) {
     hold(false)
     const [x, y, stamp] = start.current
@@ -277,13 +354,24 @@ function Slide({
     start.current[2] = Date.now()
     // Geseran ditangani Deck. Di sini hanya ketukan.
     if (Math.max(Math.abs(dx), Math.abs(dy)) < 10 && Date.now() - stamp < 320) {
-      if (!story) toggle()
+      if (!story) press(x, y)
       else if (x < innerWidth / 2 && hasPrev) prev()
       else next()
     }
   }
+  // Dari profil, tautan ke profil yang sama cukup kembali.
+  function profile(e: { preventDefault: () => void }) {
+    if (!title) return
+    e.preventDefault()
+    back()
+  }
+  /** Ketukan pada video menjeda, ketukan pada foto membukanya untuk diperbesar. */
+  function press(x: number, y: number) {
+    if (isVideo) toggle()
+    else setZoom((x || innerWidth / 2) + 'px ' + (y || innerHeight / 2) + 'px')
+  }
   const label = paused ? 'Putar' : 'Jeda'
-  const fitted = contain || Number(a.width) > Number(a.height)
+  const fitted = contain || (!story && (flat || !isVideo)) || Number(a.width) > Number(a.height)
   return (
     <>
       <div
@@ -294,7 +382,20 @@ function Slide({
           <MediaError a={a} error={error || failed} />
         ) : (
           <>
-            <Picture post={p} tile eager />
+            <div
+              ref={strip}
+              className="album"
+              style={{ transform: 'translate3d(calc(' + -n * 100 + '% + 0px), 0, 0)' }}
+            >
+              {p.assets.slice(0, len).map((item, k) =>
+                Math.abs(k - n) > 1 ? null : (
+                  <div key={item.id} className="leaf" style={{ left: k * 100 + '%' }}>
+                    <Picture post={p} index={k} tile eager />
+                    {active && arrived && !video(item) && <Picture post={p} index={k} eager full />}
+                  </div>
+                ),
+              )}
+            </div>
             {active && isVideo && src && (
               <video
                 ref={el}
@@ -311,7 +412,8 @@ function Slide({
                 }}
                 onLoadedMetadata={(e) => {
                   setDuration(e.currentTarget.duration)
-                  if (from && from < e.currentTarget.duration) e.currentTarget.currentTime = from
+                  const start = from || (replay ? resume(p, marks.value[p.id]) : 0)
+                  if (start && start < e.currentTarget.duration) e.currentTarget.currentTime = start
                 }}
                 onProgress={(e) => progress(e.currentTarget)}
                 onWaiting={() => buffering(true)}
@@ -331,7 +433,7 @@ function Slide({
             )}
             <button
               className="touchPlane"
-              aria-label={story ? 'Story berikutnya' : label}
+              aria-label={story ? 'Story berikutnya' : isVideo ? label : 'Perbesar foto'}
               onClick={(e) => {
                 if (
                   e.detail === 0 ||
@@ -341,7 +443,7 @@ function Slide({
                   if (story) {
                     if (e.clientX < innerWidth / 2 && hasPrev) prev()
                     else next()
-                  } else toggle()
+                  } else press(e.clientX, e.clientY)
                 }
               }}
               onMouseDown={() => {
@@ -359,7 +461,7 @@ function Slide({
               onTouchEnd={finish}
               onTouchCancel={() => hold(false)}
             />
-            {active && (paused || buffer) && (
+            {active && (isVideo || story) && (paused || buffer) && (
               <button className="playBadge" aria-label={label} onClick={toggle}>
                 {paused ? <Play fill="white" /> : '…'}
               </button>
@@ -382,29 +484,53 @@ function Slide({
             <button className="icon" aria-label={story ? 'Tutup' : 'Kembali'} onClick={back}>
               {story ? <X /> : <ArrowLeft />}
             </button>
-            {story ? <Author p={p} /> : <h2>Video</h2>}
+            {story ? <Author p={p} /> : <h2>{title ?? 'Video'}</h2>}
             {story ? (
               <button className="icon ml-auto" aria-label={label} onClick={toggle}>
                 {paused ? <Play /> : <Pause />}
               </button>
             ) : (
-              <button
-                className="icon ml-auto"
-                aria-label={contain ? 'Penuhi layar' : 'Pas di layar'}
-                onClick={() => fit(!contain)}
-              >
-                {contain ? <Maximize /> : <Minimize />}
-              </button>
+              <div className="flex ml-auto">
+                {turnable && (
+                  <button
+                    className="icon"
+                    aria-label={flat ? 'Layar tegak' : 'Layar mendatar'}
+                    onClick={() =>
+                      void turn(flat ? 'portrait' : 'landscape').catch(() =>
+                        notify('Layar belum bisa diputar di perangkat ini.'),
+                      )
+                    }
+                  >
+                    {flat ? <RectangleVertical /> : <RectangleHorizontal />}
+                  </button>
+                )}
+                {isVideo && (
+                  <button
+                    className="icon"
+                    aria-label={contain ? 'Penuhi layar' : 'Pas di layar'}
+                    onClick={() => fit(!contain)}
+                  >
+                    {contain ? <Maximize /> : <Minimize />}
+                  </button>
+                )}
+              </div>
             )}
           </div>
         </div>
         <div className="viewerBottom">
           <div className="copy">
-            <Link to={'/kreator/' + p.channel.id}>
+            {len > 1 && (
+              <span className="count">
+                {n + 1}/{len}
+              </span>
+            )}
+            <Link to={'/kreator/' + p.channel.id} onClick={profile}>
               <b>@{p.channel.handle}</b>
             </Link>
             <small>
+              {replay ? 'Live Replay · ' : ''}
               {platforms[p.channel.platform]} · {dateLabel(p)}
+              {replay && ' · ' + fmt(time) + ' / ' + fmt(duration)}
             </small>
             {p.caption.length > 86 ? (
               <button onClick={() => expand(true)}>{p.caption.slice(0, 75)}… Selengkapnya</button>
@@ -413,7 +539,7 @@ function Slide({
             )}
           </div>
           <div className="sideActions">
-            <Link to={'/kreator/' + p.channel.id} aria-label="Profil">
+            <Link to={'/kreator/' + p.channel.id} aria-label="Profil" onClick={profile}>
               <Avatar c={p.channel} />
             </Link>
             <Actions p={p} />
@@ -444,6 +570,17 @@ function Slide({
           )}
         </div>
       </div>
+      {zoom && (
+        <Lightbox
+          p={p}
+          index={n}
+          origin={zoom}
+          close={(to) => {
+            setZoom(undefined)
+            change(to)
+          }}
+        />
+      )}
       {caption && (
         <Dialog title={p.channel.name} close={() => expand(false)}>
           <p>{p.caption}</p>
@@ -451,6 +588,26 @@ function Slide({
       )}
     </>
   )
+}
+/** Menggeser album di dalam satu postingan. */
+function leaf(a?: Album) {
+  const put = (dx: number) => 'translate3d(calc(' + -(a?.at ?? 0) * 100 + '% + ' + dx + 'px), 0, 0)'
+  const to = (dx: number) => a!.at + (dx < 0 ? 1 : -1),
+    free = (dx: number) => !!a && to(dx) >= 0 && to(dx) < a.count
+  return {
+    move(dx: number) {
+      if (!a) return
+      a.el.style.transition = 'none'
+      a.el.style.transform = put(free(dx) ? dx : dx * 0.25)
+    },
+    end(dx: number, speed: number) {
+      if (!a) return
+      a.el.style.transition = ''
+      a.el.style.transform = put(0)
+      if (free(dx) && (Math.abs(dx) > innerWidth * 0.2 || (Math.abs(speed) > 0.35 && speed * dx > 0)))
+        a.go(to(dx))
+    },
+  }
 }
 /** Tumpukan slide yang mengikuti jari. Hanya slide aktif dan tetangganya yang terpasang. */
 function Deck({
@@ -460,8 +617,10 @@ function Deck({
   select,
   leave,
   render,
+  album,
 }: {
   story: boolean
+  album?: RefObject<Album | undefined>
   count: number
   index: number
   select: (i: number) => void
@@ -472,9 +631,18 @@ function Deck({
     root = useRef<HTMLDivElement>(null),
     track = useRef<HTMLDivElement>(null),
     touch = useRef<Track | null>(null),
-    side = useRef<ReturnType<typeof sideDrag> | null>(null),
+    side = useRef<Pick<ReturnType<typeof sideDrag>, 'move' | 'end'> | null>(null),
     wheel = useRef(0)
   const axis = story ? 'X' : 'Y'
+  // Tanpa ini Chrome menganggap layar masih meluncur setelah geseran cepat dan menelan ketukan berikutnya.
+  useEffect(() => {
+    const el = root.current!
+    const keep = (e: globalThis.TouchEvent) => {
+      if (e.cancelable && !(e.target as HTMLElement).closest('input')) e.preventDefault()
+    }
+    el.addEventListener('touchmove', keep, { passive: false })
+    return () => el.removeEventListener('touchmove', keep)
+  }, [])
   const at = (extra = 0) => 'translate' + axis + '(calc(' + -index * 100 + '% + ' + extra + 'px))'
   function end(e: TouchEvent) {
     const t = touch.current
@@ -482,7 +650,7 @@ function Deck({
     if (!t?.axis) return
     t.release(e.timeStamp)
     if (side.current) {
-      side.current.end(t.dx, t.speed)
+      side.current.end(t.dx, e.type === 'touchend' ? t.speed : 0)
       side.current = null
       return
     }
@@ -520,7 +688,7 @@ function Deck({
         t.move(e.touches[0].clientX, e.touches[0].clientY, e.timeStamp)
         if (!t.axis) return
         if (!story && t.axis === 'x') {
-          side.current ??= sideDrag(root.current!, '/video', (to) => nav(to))
+          side.current ??= album ? leaf(album.current) : sideDrag('/video', (to) => nav(to))
           side.current.move(t.dx)
           return
         }
@@ -575,8 +743,10 @@ function Playlist({
   from = 0,
   days,
   more,
+  title,
 }: {
   ids: string[]
+  title?: string
   days?: string[]
   story: boolean
   first?: number
@@ -594,10 +764,19 @@ function Playlist({
       }
       if (i < 0) return
       setIndex(i)
-      if (i >= ids.length - 3) more?.()
     },
-    [ids.length, story, back, setIndex, more],
+    [ids.length, story, back, setIndex],
   )
+  const album = useRef<Album>(undefined),
+    load = useRef(more),
+    live = useLive(),
+    near = !!more && index >= ids.length - 3
+  load.current = more
+  // Lanjutan daftar disiapkan sebelum geseran mencapai ujungnya.
+  useEffect(() => {
+    if (near) load.current?.()
+  }, [near, ids.length])
+  useUpright(live && !story)
   const { source, prefs } = useSession()
   const filled = useCallback(() => {
     if (!prefs.saver) void prepare(source, ids.slice(index + 1, index + 3))
@@ -611,6 +790,7 @@ function Playlist({
       index={index}
       select={select}
       leave={back}
+      album={title ? album : undefined}
       render={(i, active) => (
         <Panel id={ids[i]} active={active} skip={next}>
           {(p) => (
@@ -620,6 +800,8 @@ function Playlist({
               filled={filled}
               from={i === first ? from : 0}
               story={story}
+              title={title}
+              album={title ? album : undefined}
               muted={muted}
               setMuted={setMuted}
               next={next}
@@ -643,7 +825,7 @@ const nothing = (back: () => void) => (
   </Empty>
 )
 function Clips({ first, from }: { first?: string; from?: number }) {
-  const { source, version } = useSession(),
+  const { source, version, prefs } = useSession(),
     back = useBack()
   // Tersimpan per kunjungan: kembali dari profil melanjutkan, membuka menu Video lagi mengacak ulang.
   const [ids, setIds] = useRemember<string[] | undefined>('queue', undefined)
@@ -655,24 +837,61 @@ function Clips({ first, from }: { first?: string; from?: number }) {
     let live = true
     nextQueue(source, true)
       .then((order) => {
-        if (live)
-          set.current(first && order.includes(first) ? [first, ...order.filter((id) => id !== first)] : order)
+        if (!live) return
+        const list = first && order.includes(first) ? [first, ...order.filter((id) => id !== first)] : order
+        set.current(list)
+        // Halaman ini disiapkan sebelum dibuka, jadi video pembukanya ikut disiapkan.
+        if (!prefs.saver) void prepare(source, list.slice(0, 2)).catch(() => {})
       })
       .catch(() => live && set.current([]))
     return () => {
       live = false
     }
-  }, [source, version, empty, first])
+  }, [source, version, empty, first, prefs.saver])
   const more = useCallback(() => {
     if (!ids || new Set(ids).size < 2) return
     set.current([...ids, ...shuffle([...new Set(ids)], ids.at(-1))])
   }, [ids])
-  useEffect(() => {
-    // Koleksi kecil langsung disambung agar geseran tidak cepat habis.
-    if (ids && ids.length > 1 && ids.length < 4) more()
-  }, [ids, more])
   if (!ids) return null
   return ids.length ? <Playlist ids={ids} story={false} more={more} from={from} /> : nothing(back)
+}
+/** Postingan satu profil, digulir seperti TikTok dengan urutan yang sama seperti di grid. */
+function ReelPlayer({ id, reel, from }: { id: string; reel?: Reel; from?: number }) {
+  const back = useBack(),
+    single = usePost(reel ? undefined : id),
+    { channels } = useSession(),
+    [size] = useState(reel?.count),
+    owner = reel?.channels ?? (single.post ? [single.post.channel.id] : [])
+  const rows = useRows({ channels: owner, type: reel?.type ?? '' }, size)
+  const found = useMemo(() => rows.items.filter(inReel).map((p) => p.id), [rows.items])
+  const [queue, setQueue] = useRemember<string[]>('queue', [])
+  // Yang baru datang disambung di ujung, jadi posisi yang sedang ditonton tidak bergeser.
+  const ids = useMemo(() => {
+    const known = new Set(queue)
+    return [...queue, ...found.filter((v) => !known.has(v))]
+  }, [queue, found])
+  const save = useRef(setQueue)
+  save.current = setQueue
+  useEffect(() => {
+    if (ids.length > queue.length) save.current(ids)
+  }, [ids, queue])
+  const waits = rows.loading || (!reel && single.loading) || !owner.length
+  const list = !ids.length || !ids.includes(id) ? [id, ...ids] : ids
+  if (!ids.includes(id) && (waits || !!rows.next)) {
+    if (!waits) return <Fetch next={rows.next!} />
+    if (!single.post && !reel && !single.loading) return nothing(back)
+    return null
+  }
+  const name = channels.find((c) => c.id === owner[0])?.name ?? 'Postingan'
+  return (
+    <Playlist ids={list} story={false} first={list.indexOf(id)} from={from} title={name} more={rows.next} />
+  )
+}
+/** Postingan yang dituju ada di halaman daftar berikutnya. */
+function Fetch({ next }: { next: () => void }) {
+  const go = useRef(next)
+  useEffect(() => go.current(), [])
+  return null
 }
 function StoryPlayer({ id }: { id: string }) {
   const back = useBack(),
@@ -703,5 +922,6 @@ export default function Player({ kind, id = '' }: { kind: string; id?: string })
   const loc = useLocation()
   if (kind === 'live') return <LivePlayer id={id} from={loc.state?.time} />
   if (kind === 'story') return <StoryPlayer id={id} />
+  if (kind === 'lihat') return <ReelPlayer id={id} reel={loc.state?.reel} from={loc.state?.time} />
   return <Clips first={id || loc.state?.id} from={loc.state?.time} />
 }

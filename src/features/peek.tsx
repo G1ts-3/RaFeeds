@@ -8,7 +8,7 @@ import { Picture } from '../ui/media'
 import { setMuted, useMuted } from '../ui/focus'
 import { useOverlay } from '../ui/overlay'
 import { reduced } from '../ui/swipe'
-import { Inline, target } from './feed'
+import { Inline, target, type Reel } from './feed'
 const holdFor = 380,
   drift = 8
 /** Tahan sebuah kotak di grid untuk membuka pratinjaunya. Ketukan biasa dan guliran tidak berubah. */
@@ -68,7 +68,7 @@ export function useHold(ref: RefObject<HTMLElement | null>, open: (id: string) =
   }, [ref])
 }
 /** Pratinjau yang muncul saat postingan ditahan. */
-export function Peek({ p, close }: { p: Post; close: () => void }) {
+export function Peek({ p, reel, close }: { p: Post; reel?: Reel; close: () => void }) {
   const { mark, notify, prefs, source } = useCore(),
     m = useMark(p.id),
     leave = useOverlay(close),
@@ -87,7 +87,7 @@ export function Peek({ p, close }: { p: Post; close: () => void }) {
     const time = clock.current > 0.5 ? clock.current : undefined
     if (video(a)) setMuted(false)
     if (at) mark(p.id, { slide: at })
-    leave(target(p), { id: p.id, time })
+    leave(target(p, reel), { id: p.id, time, reel })
   }
   const toggle = (key: 'favorite' | 'saved', on: string, off: string) => {
     mark(p.id, { [key]: !m?.[key] })
