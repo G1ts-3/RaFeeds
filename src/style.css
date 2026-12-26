@@ -1969,6 +1969,7 @@ body:has(.peek) {
 @media (max-width: 599px) {
   nav {
     overflow: visible;
+    transition: background-color 0.25s ease;
     touch-action: none;
     user-select: none;
     -webkit-touch-callout: none;
@@ -1983,8 +1984,10 @@ body:has(.peek) {
     border-radius: 26px;
     background: var(--glass-pill);
     box-shadow: inset 0 1px 0 var(--glass-highlight);
-    transition: transform 0.36s cubic-bezier(0.3, 1.35, 0.5, 1);
-    will-change: transform;
+    transition:
+      opacity 0.18s ease,
+      background-color 0.25s ease;
+    will-change: translate, transform;
   }
   .lens:after {
     content: '';
@@ -2002,9 +2005,6 @@ body:has(.peek) {
       inset 0 -5px 10px -6px #0004,
       0 8px 20px -8px #0006;
   }
-  .held .lens {
-    transition: none;
-  }
   .held .lens:after {
     opacity: 1;
   }
@@ -2021,8 +2021,14 @@ body:has(.peek) {
   nav a svg {
     transition: transform 0.24s cubic-bezier(0.3, 1.5, 0.5, 1);
   }
-  nav.held a.under {
+  nav:is(.held, .going) a {
+    transition-duration: 0s;
+  }
+  nav:is(.held, .going) a.under {
     color: var(--accent);
+  }
+  nav.going a.active:not(.under) {
+    color: var(--muted);
   }
   nav.held a.under svg {
     transform: translateY(-1px) scale(1.2);

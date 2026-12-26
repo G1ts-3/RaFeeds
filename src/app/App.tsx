@@ -384,28 +384,69 @@ const useWide = () =>
     },
     () => desktop.matches,
   )
+const isFull = (kind: string) => ['video', 'story', 'live'].includes(kind)
+/** Bilah menu tidak ikut dipasang ulang saat halaman berganti, supaya animasinya tidak terputus. */
 function Shell() {
-  const wide = useWide()
-  const { channels, source, leave, busy, memory, prefs, version, renew, mix, order } = useSession()
-  const loc = useLocation(),
+  const { source, leave, renew } = useSession(),
+    loc = useLocation(),
     nav = useNavigate(),
-    back = useBack(),
     path = loc.pathname,
-    main = useRef<HTMLElement>(null)
-  const [, kind, id] = path.split('/')
-  const full = ['video', 'story', 'live'].includes(kind)
-  // Halaman lain disiapkan di latar supaya pindah menu tidak menunggu unduhan kode.
-  useEffect(() => {
-    void loadBrowse().catch(() => {})
-    void loadPlayer().catch(() => {})
-  }, [])
-  useLayoutEffect(settled, [loc.key])
+    [, kind] = path.split('/'),
+    full = isFull(kind)
   const go = (url: string) => {
     if (path !== url) slideTo(path, url, () => nav(url))
     else if (url !== '/' && url !== '/jelajah') nav(url)
     else if (scrollY > 8) window.scrollTo({ top: 0, behavior: reduced() ? 'auto' : 'smooth' })
     else renew(url === '/' ? 'feed' : 'explore')
   }
+  return (
+    <div className={full ? 'immersive' : 'shell'}>
+      {(!full || path === '/video') && kind !== 'post' && (
+        <GlassNav
+          path={path}
+          items={navs}
+          go={go}
+          before={
+            <Link className="navBrand" to="/">
+              <Logo />
+            </Link>
+          }
+          after={
+            <div className="navFoot">
+              <NavLink to="/pengaturan" aria-label="Pengaturan">
+                <Settings />
+                <span>Pengaturan</span>
+              </NavLink>
+              {!isDrive(source) && (
+                <button aria-label="Keluar demo" onClick={() => leave(false)}>
+                  <LogOut />
+                  <span>Keluar demo</span>
+                </button>
+              )}
+            </div>
+          }
+        />
+      )}
+      <Page key={loc.key} />
+    </div>
+  )
+}
+function Page() {
+  const wide = useWide()
+  const { channels, source, busy, memory, prefs, version, renew, mix, order } = useSession()
+  const loc = useLocation(),
+    nav = useNavigate(),
+    back = useBack(),
+    path = loc.pathname,
+    main = useRef<HTMLElement>(null)
+  const [, kind, id] = path.split('/')
+  const full = isFull(kind)
+  // Halaman lain disiapkan di latar supaya pindah menu tidak menunggu unduhan kode.
+  useEffect(() => {
+    void loadBrowse().catch(() => {})
+    void loadPlayer().catch(() => {})
+  }, [])
+  useLayoutEffect(settled, [loc.key])
   const pull = useRef<HTMLDivElement>(null),
     fresh = useRef(renew)
   fresh.current = renew
@@ -568,33 +609,7 @@ function Shell() {
         view = kind === 'kreator' ? <Profile id={id} /> : kind === 'post' ? <Detail id={id} /> : <Empty />
     }
   return (
-    <div className={full ? 'immersive' : 'shell'}>
-      {(!full || path === '/video') && kind !== 'post' && (
-        <GlassNav
-          path={path}
-          items={navs}
-          go={go}
-          before={
-            <Link className="navBrand" to="/">
-              <Logo />
-            </Link>
-          }
-          after={
-            <div className="navFoot">
-              <NavLink to="/pengaturan" aria-label="Pengaturan">
-                <Settings />
-                <span>Pengaturan</span>
-              </NavLink>
-              {!isDrive(source) && (
-                <button aria-label="Keluar demo" onClick={() => leave(false)}>
-                  <LogOut />
-                  <span>Keluar demo</span>
-                </button>
-              )}
-            </div>
-          }
-        />
-      )}
+    <>
       <main
         ref={main}
         tabIndex={-1}
@@ -632,7 +647,7 @@ function Shell() {
           </Link>
         </aside>
       )}
-    </div>
+    </>
   )
 }
 export default function App() {
@@ -786,7 +801,7 @@ export default function App() {
         ) : null
       ) : source ? (
         <Session source={source} leave={leave} notify={notify}>
-          {loc.pathname === '/mulai' ? <Navigate replace to="/" /> : <Shell key={loc.key} />}
+          {loc.pathname === '/mulai' ? <Navigate replace to="/" /> : <Shell />}
         </Session>
       ) : loc.pathname !== '/mulai' ? (
         <Navigate replace to="/mulai" />

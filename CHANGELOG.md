@@ -1,5 +1,11 @@
 # Catatan perubahan
 
+## v0.6.1
+
+### Diperbaiki
+- Animasi bilah menu tidak lagi mundur lalu melompat saat pindah menu. Lensa bergerak satu arah dari posisi terakhirnya.
+- Warna menu langsung mengikuti lensa, dan peralihan warna saat masuk atau keluar dari Video sekarang halus.
+
 ## v0.6.0
 
 ### Ditambahkan

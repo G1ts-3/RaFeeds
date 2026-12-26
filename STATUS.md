@@ -140,6 +140,12 @@ Belum diuji langsung di Samsung A15 atau Android 15.
 - Hasil: 23 unit, 13 E2E Chromium, pemeriksaan bundel Android dan uji `RangeStream` lulus. Di Redmi: indeks 5.998 postingan tersusun ulang dalam sekitar 8 detik setelah dibuka, pratinjau foto dan video terbuka dari tahanan 0,9 detik, video di dalamnya berputar, dan tombol kembali hanya menutup pratinjau.
 - Belum diuji dengan file bercaption sungguhan karena belum ada di Drive pemilik. Uji di Safari/WebKit dan Samsung A15 juga belum diulang.
 
+## Versi 0.6.1 · animasi bilah menu (26 Desember 2026)
+
+- Penyebab: `Shell` dipasang ulang di setiap navigasi, dan saat jari dilepas lensa dikembalikan ke menu lama sampai halaman baru siap. Di Redmi lensa terukur mundur sampai 0,6 tab.
+- `src/app/App.tsx` dipecah menjadi `Shell` (bilah menu, tetap terpasang) dan `Page` (dipasang ulang per halaman). `src/ui/nav.tsx` selalu menganimasikan lensa dari posisi yang terlihat.
+- Hasil: 23 unit dan 14 E2E Chromium lulus, termasuk uji arah lensa per frame. Di Redmi, 8 perpindahan lewat ketukan dan geseran tanpa gerakan mundur, dan rekaman layar diperiksa per frame. Samsung A15 belum diuji.
+
 ## Pekerjaan lanjutan
 
 Konfigurasi Drive hanya melalui `.env.local` sesuai [panduan setup](docs/13-SETUP-RILIS.md). Scope awal drive.file tidak dinaikkan otomatis. Gunakan folder Kreator yang sudah ditinjau. Folder campuran dan Ruang Oshi tidak didukung. File tanpa bukti kanal ditampilkan dalam daftar tinjauan. Perbaikan pemetaan file tak dikenal secara manual masih terbatas. Cakupan perubahan Drive, konflik metadata lanjutan, pemulihan posisi setelah otorisasi ulang, dan pembaruan bertahap pada arsip besar masih perlu validasi.

@@ -194,3 +194,41 @@ test('F08 S03 · privasi, skala teks dan penyimpanan', async ({ page }) => {
     }),
   ).toBe(0)
 })
+test('F11 · bilah menu tetap terpasang dan lensa tidak mundur', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Memakai sentuhan Chromium.')
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Coba demo' }).tap()
+  await page.locator('article').first().waitFor()
+  await page.evaluate(() => document.querySelector('nav')!.setAttribute('data-asli', ''))
+  let from = 0
+  for (const [name, to] of [
+    ['Koleksi', 3],
+    ['Jelajah', 1],
+    ['Video', 2],
+    ['Beranda', 0],
+  ] as const) {
+    const track = page.evaluate(
+      () =>
+        new Promise<number[]>((done) => {
+          const all: number[] = [],
+            begin = performance.now()
+          const step = () => {
+            const nav = document.querySelector('nav')!.getBoundingClientRect(),
+              lens = document.querySelector('.lens')!.getBoundingClientRect()
+            all.push((lens.x + lens.width / 2 - nav.x - 6) / ((nav.width - 12) / 4) - 0.5)
+            if (performance.now() - begin < 1100) requestAnimationFrame(step)
+            else done(all)
+          }
+          step()
+        }),
+    )
+    await page.getByRole('link', { name, exact: true }).tap()
+    const seen = await track,
+      way = Math.sign(to - from)
+    expect(seen.at(-1)).toBeCloseTo(to, 1)
+    // Setiap frame bergerak ke arah tujuan.
+    seen.forEach((v, i) => i && expect((v - seen[i - 1]) * way).toBeGreaterThan(-0.05))
+    from = to
+  }
+  await expect(page.locator('nav[data-asli]')).toHaveCount(1)
+})
