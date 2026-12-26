@@ -58,7 +58,14 @@ const opens = (p: Post) =>
         ? '/story/' + p.id
         : '/post/' + p.id
 /** Daftar asal postingan. Pemutar gulir melanjutkan ke postingan berikutnya di daftar yang sama. */
-export type Reel = { filter: Query; mix?: Mix; count: number; title?: string }
+export type Reel = {
+  filter: Query
+  mix?: Mix
+  count: number
+  title?: string
+  /** Hanya postingan yang berisi video, untuk video yang diketuk di linimasa. */
+  clips?: boolean
+}
 export const inReel = (p: Post) => p.kind !== 'story'
 export const target = (p: Post, reel?: Reel) => (reel && inReel(p) ? '/lihat/' + p.id : opens(p))
 export function Actions({ p, children }: { p: Post; children?: React.ReactNode }) {
@@ -164,7 +171,16 @@ export function Inline({ a, clock, filled }: { a: Asset; clock: { current: numbe
 }
 /** Susunan foto seperti X: dua berdampingan, tiga dengan satu besar, empat jadi kotak 2×2. */
 const cells = 4
-export const Card = memo(function Card({ p, detail = false }: { p: Post; detail?: boolean }) {
+export const Card = memo(function Card({
+  p,
+  detail = false,
+  reel,
+}: {
+  p: Post
+  detail?: boolean
+  /** Dibaca saat video diketuk, jadi kartunya tidak digambar ulang ketika daftarnya bertambah. */
+  reel?: () => Reel
+}) {
   const { mark, prefs, source } = useCore(),
     m = useMark(p.id),
     [menu, setMenu] = useState(false),
@@ -207,7 +223,8 @@ export const Card = memo(function Card({ p, detail = false }: { p: Post; detail?
   const show = (item: Asset, n: number, e: React.MouseEvent) => {
     const time = item === a && playing && clock.current > 0.5 ? clock.current : undefined
     if (video(item)) setMuted(false)
-    if (p.kind === 'short' && !detail) nav('/video', { state: { id: p.id, time } })
+    if (video(item) && reel && inReel(p)) nav('/lihat/' + p.id, { state: { time, slide: n, reel: reel() } })
+    else if (p.kind === 'short' && !detail) nav('/video', { state: { id: p.id, time } })
     else if (p.kind === 'live') nav('/live/' + p.id, { state: { time } })
     else
       setOpen({
@@ -487,9 +504,17 @@ function Stories() {
     </section>
   ) : null
 }
+/** Video di linimasa dibuka di pemutar gulir, lalu berlanjut ke video berikutnya di linimasa yang sama. */
+export function useClips(reel: Reel) {
+  const now = useRef(reel)
+  now.current = reel
+  return useCallback((): Reel => ({ ...now.current, clips: true }), [])
+}
 export function Feed() {
   const { busy, fresh, showNew, source, leave, channels, mix, renew } = useSession(),
-    rows = useRows({ mode: 'feed' }, feedStep, { order: 'acak', stamp: mix.feed, lead: mix.lead }),
+    way: Mix = { order: 'acak', stamp: mix.feed, lead: mix.lead },
+    rows = useRows({ mode: 'feed' }, feedStep, way),
+    clips = useClips({ filter: { mode: 'feed' }, mix: way, count: rows.count, title: 'Beranda' }),
     [broken, noPhoto] = useState(false),
     live = useLive(),
     arrived = useArrived()
@@ -559,7 +584,7 @@ export function Feed() {
         </Empty>
       )}
       {(arrived ? rows.items : rows.items.slice(0, 2)).map((p) => (
-        <Card key={p.id} p={p} />
+        <Card key={p.id} p={p} reel={clips} />
       ))}
       {arrived && <Pager {...rows} />}
     </>

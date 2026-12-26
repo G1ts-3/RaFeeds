@@ -19,7 +19,7 @@ import { type Filter, type Channel, normalized, platforms } from '../domain/mode
 import { useMarks, usePost, useRemember, useRows, useSession, isDrive } from '../app/session'
 import { Avatar, Dialog, Header, Empty, Pager } from '../ui/common'
 import { Picture } from '../ui/media'
-import { Card, Continue, Grid } from './feed'
+import { Card, Continue, Grid, useClips } from './feed'
 function Types({ active, set, types }: { active?: string; set: (type: string) => void; types?: string[] }) {
   return (
     <div className="tabs">
@@ -208,7 +208,8 @@ export function Profile({ id }: { id: string }) {
   const filter = useMemo(() => ({ channels: key.split(','), type }), [key, type]),
     rows = useRows(filter)
   // Postingan di grid dibuka di pemutar gulir, dengan urutan dan pilihan yang sama.
-  const reel = useMemo(() => ({ filter, count: rows.count }), [filter, rows.count])
+  const reel = useMemo(() => ({ filter, count: rows.count }), [filter, rows.count]),
+    clips = useClips(reel)
   if (!c) return <Empty />
   const shown = members.find((m) => m.id === channel) ?? c
   function confirm() {
@@ -277,7 +278,11 @@ export function Profile({ id }: { id: string }) {
         )}
       </div>
       <Types active={type} set={setType} types={visible.flatMap((m) => m.types)} />
-      {list ? rows.items.map((p) => <Card p={p} key={p.id} />) : <Grid items={rows.items} reel={reel} />}
+      {list ? (
+        rows.items.map((p) => <Card p={p} key={p.id} reel={clips} />)
+      ) : (
+        <Grid items={rows.items} reel={reel} />
+      )}
       <Pager {...rows} />
       {face && (
         <Dialog title="Foto profil" close={() => setFace(false)}>

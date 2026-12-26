@@ -189,6 +189,7 @@ function Slide({
   active,
   filled,
   from = 0,
+  begin = 0,
   story,
   next,
   prev,
@@ -212,6 +213,8 @@ function Slide({
   active: boolean
   filled: () => void
   from?: number
+  /** Isi album yang dibuka pertama. */
+  begin?: number
   story: boolean
   next: () => void
   prev: () => void
@@ -223,7 +226,7 @@ function Slide({
 }) {
   const { prefs, notify, mark, marks } = useCore(),
     replay = p.kind === 'live',
-    [at, setAt] = useState(0),
+    [at, setAt] = useState(begin),
     len = story ? 1 : p.assets.length,
     n = Math.min(at, len - 1),
     a = p.assets[n],
@@ -278,14 +281,14 @@ function Slide({
   useEffect(() => {
     if (active) return
     cancel()
-    setAt(0)
+    setAt(begin)
     reveal(false)
     seek(0)
     fail('')
     buffering(false)
     expand(false)
     pause(prefs.saver || reduced)
-  }, [active, prefs.saver, reduced, cancel])
+  }, [active, prefs.saver, reduced, cancel, begin])
   // Video berikutnya disiapkan setelah yang sekarang cukup terisi, supaya tidak berebut jaringan.
   const told = useRef(false)
   useEffect(() => {
@@ -433,7 +436,7 @@ function Slide({
                 }}
                 onLoadedMetadata={(e) => {
                   setDuration(e.currentTarget.duration)
-                  const start = from || (replay ? resume(p, marks.value[p.id]) : 0)
+                  const start = (n === begin && from) || (replay ? resume(p, marks.value[p.id]) : 0)
                   if (start && start < e.currentTarget.duration) e.currentTarget.currentTime = start
                 }}
                 onProgress={(e) => progress(e.currentTarget)}
@@ -776,6 +779,9 @@ function Playlist({
   from = 0,
   days,
   more,
+  loaded = 0,
+  slide = 0,
+  clips,
   title,
   own,
 }: {
@@ -786,6 +792,11 @@ function Playlist({
   story: boolean
   first?: number
   from?: number
+  /** Banyaknya baris yang sudah dibaca. Satu halaman bisa saja tidak berisi video sama sekali. */
+  loaded?: number
+  /** Isi album yang diketuk pada postingan pertama. */
+  slide?: number
+  clips?: boolean
   more?: () => void
 }) {
   const back = useBack(),
@@ -811,7 +822,7 @@ function Playlist({
   // Lanjutan daftar disiapkan sebelum geseran mencapai ujungnya.
   useEffect(() => {
     if (near) load.current?.()
-  }, [near, ids.length])
+  }, [near, ids.length, loaded])
   useUpright(live && !story)
   const { source, prefs } = useSession()
   const filled = useCallback(() => {
@@ -836,6 +847,7 @@ function Playlist({
               active={active}
               filled={filled}
               from={i === first ? from : 0}
+              begin={i === first ? slide : clips ? Math.max(0, p.assets.findIndex(video)) : 0}
               story={story}
               title={title}
               own={own}
@@ -897,7 +909,7 @@ function Clips({ first, from }: { first?: string; from?: number }) {
   return ids.length ? <Playlist ids={ids} story={false} more={more} from={from} /> : nothing(back)
 }
 /** Postingan satu profil atau hasil Jelajah, digulir seperti TikTok dengan urutan yang sama seperti di grid. */
-function ReelPlayer({ id, reel, from }: { id: string; reel?: Reel; from?: number }) {
+function ReelPlayer({ id, reel, from, slide }: { id: string; reel?: Reel; from?: number; slide?: number }) {
   const back = useBack(),
     single = usePost(reel ? undefined : id),
     { channels } = useSession(),
@@ -905,7 +917,11 @@ function ReelPlayer({ id, reel, from }: { id: string; reel?: Reel; from?: number
     owner = single.post?.channel.id,
     filter = reel?.filter ?? { channels: owner ? [owner] : [], type: '' }
   const rows = useRows(filter, size, reel?.mix)
-  const found = useMemo(() => rows.items.filter(inReel).map((p) => p.id), [rows.items])
+  const clips = !!reel?.clips
+  const found = useMemo(
+    () => rows.items.filter((p) => inReel(p) && (!clips || p.assets.some(video))).map((p) => p.id),
+    [rows.items, clips],
+  )
   const [queue, setQueue] = useRemember<string[]>('queue', [])
   // Yang baru datang disambung di ujung, jadi posisi yang sedang ditonton tidak bergeser.
   const ids = useMemo(() => {
@@ -934,6 +950,9 @@ function ReelPlayer({ id, reel, from }: { id: string; reel?: Reel; from?: number
       title={name}
       own={!reel?.title}
       more={rows.next}
+      loaded={rows.items.length}
+      slide={slide}
+      clips={clips}
     />
   )
 }
@@ -972,6 +991,7 @@ export default function Player({ kind, id = '' }: { kind: string; id?: string })
   const loc = useLocation()
   if (kind === 'live') return <LivePlayer id={id} from={loc.state?.time} />
   if (kind === 'story') return <StoryPlayer id={id} />
-  if (kind === 'lihat') return <ReelPlayer id={id} reel={loc.state?.reel} from={loc.state?.time} />
+  if (kind === 'lihat')
+    return <ReelPlayer id={id} reel={loc.state?.reel} from={loc.state?.time} slide={loc.state?.slide} />
   return <Clips first={id || loc.state?.id} from={loc.state?.time} />
 }

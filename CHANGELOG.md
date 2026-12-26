@@ -1,5 +1,13 @@
 # Catatan perubahan
 
+## v0.11.1
+
+### Diubah
+- Video yang diketuk di Beranda dibuka di pemutar gulir sendiri, termasuk Live dan video di dalam album. Geser ke atas untuk video berikutnya sesuai urutan Beranda, tanpa pindah ke menu Video. Tampilan daftar di profil kreator memakai cara yang sama.
+
+### Diperbaiki
+- Garis tipis dari halaman sebelah di tepi kiri dan kanan layar tidak muncul lagi.
+
 ## v0.11.0
 
 ### Ditambahkan

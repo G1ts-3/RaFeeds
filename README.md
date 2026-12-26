@@ -7,7 +7,7 @@
 <a href="https://github.com/G1ts-3/RaFeeds/releases/latest"><img src="assets/download.gif" alt="Unduh RaFeeds" width="420"></a>
 
 ![Android](https://img.shields.io/badge/ANDROID-8.0%2B-75E2BF?style=flat-square&labelColor=101315)
-![Versi](https://img.shields.io/badge/VERSI-0.11.0-FFC85A?style=flat-square&labelColor=101315)
+![Versi](https://img.shields.io/badge/VERSI-0.11.1-FFC85A?style=flat-square&labelColor=101315)
 ![React](https://img.shields.io/badge/REACT-19%20%2F%20TYPESCRIPT-7CC4FF?style=flat-square&labelColor=101315)
 ![Drive](https://img.shields.io/badge/GOOGLE%20DRIVE-HANYA%20DIBACA-FF9CC8?style=flat-square&labelColor=101315)
 
@@ -64,7 +64,7 @@ Belum punya arsip? Pilih **Coba demo** untuk melihat aplikasinya tanpa akun Goog
 - Dua sampai empat foto tampil sekaligus dalam grid seperti X. Kalau lebih, sisanya ditandai `+N`.
 - Ketuk foto untuk membuka layar penuh, geser untuk foto lain, tarik ke bawah untuk menutup.
 - Caption ikut tampil bila RaKeepsake menyimpannya di nama file (v0.3.16 ke atas). Ketuk caption untuk membuka postingannya.
-- Video yang sedang di tengah layar berputar tanpa suara. Ketuk untuk menonton penuh dengan suara.
+- Video yang sedang di tengah layar berputar tanpa suara. Ketuk untuk menonton penuh dengan suara, lalu geser ke atas untuk video berikutnya di Beranda.
 - Tarik ke bawah atau ketuk tombol muat ulang untuk mengacak lagi.
 
 **🎬 Video, Story & Live**

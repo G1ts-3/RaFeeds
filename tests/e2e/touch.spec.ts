@@ -483,8 +483,9 @@ test('F15 · ketuk dua kali melompat 5 detik, tampilan bersih, kotak cari', asyn
   const exit = page.getByRole('button', { name: 'Tampilkan tombol' })
   await page.goto('/')
   await page.getByRole('button', { name: 'Coba demo' }).tap()
+  await expect(page.locator('[data-post=G]')).toBeVisible()
   // Kontrol bawaan di halaman Live.
-  await page.locator('[data-post=G] .mediaBtn').tap()
+  await page.goto('/live/G')
   await expect.poll(() => v.evaluate((el: HTMLVideoElement) => el.duration)).toBe(48)
   await v.evaluate((el: HTMLVideoElement) => {
     el.pause()
@@ -535,4 +536,50 @@ test('F15 · ketuk dua kali melompat 5 detik, tampilan bersih, kotak cari', asyn
   await find.tap()
   await expect(find).toBeFocused()
   await expect(find).toHaveCSS('outline-style', 'none')
+})
+test('F16 · video dari Beranda digulir tanpa pindah menu, tepi layar bersih', async ({
+  page,
+  context,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'Injeksi sentuhan menggunakan CDP Chromium.')
+  const cdp = await context.newCDPSession(page)
+  const swipe = async (dy: number) => {
+    const y = dy < 0 ? 600 : 260
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 190, y }] })
+    for (let i = 1; i <= 6; i++) {
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: 190, y: y + (dy * i) / 6 }],
+      })
+      await page.waitForTimeout(16)
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await page.waitForTimeout(450)
+  }
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Coba demo' }).tap()
+  const cards = page.locator('main[data-at=on] article')
+  await expect(page.locator('[data-post=G]')).toBeVisible()
+  const order = () => cards.evaluateAll((all) => all.map((a) => (a as HTMLElement).dataset.post!)),
+    before = await order()
+  await page.locator('[data-post=G] .mediaBtn').tap()
+  await expect(page).toHaveURL(/lihat\/G$/)
+  await expect(page.locator('main[data-at=on] .panel.on h2')).toHaveText('Beranda')
+  await expect(page.locator('nav')).toHaveCount(0)
+  const v = page.locator('video')
+  await expect.poll(() => v.evaluate((el: HTMLVideoElement) => el.currentTime)).toBeGreaterThan(0)
+  // Turun sampai ujung lalu naik lagi: semua isinya video dan selalu hanya satu yang terpasang.
+  const copy = page.locator('main[data-at=on] .panel.on .copy'),
+    seen = new Set([await copy.innerText()])
+  for (const way of [-300, 300])
+    for (let i = 0; i < 5; i++) {
+      await swipe(way)
+      seen.add(await copy.innerText())
+      await expect(v).toHaveCount(1)
+    }
+  expect(seen.size).toBeGreaterThan(2)
+  await page.goBack()
+  await expect(page).toHaveURL(/4173\/$/)
+  expect(await order()).toEqual(before)
 })

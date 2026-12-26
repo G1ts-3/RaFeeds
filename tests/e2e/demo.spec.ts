@@ -106,7 +106,7 @@ test('F07 · live, seek, lanjut, riwayat', async ({ page: p }) => {
     el.currentTime = 12
   })
   await expect.poll(() => v.evaluate((el: HTMLVideoElement) => el.currentTime)).toBeCloseTo(12, 0)
-  await button(p, 'Kembali').click()
+  await p.locator('main[data-at=on] .panel.on').getByRole('button', { name: 'Kembali' }).click()
   await tab(p, 'Koleksi')
   await p.locator('main[data-at=on] .continue a').first().click()
   await expect.poll(() => v.evaluate((el: HTMLVideoElement) => el.currentTime)).toBeGreaterThanOrEqual(12)

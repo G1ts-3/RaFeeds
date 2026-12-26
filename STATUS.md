@@ -195,3 +195,9 @@ Foto dan klip privat kecil dibatasi 8 MiB, dengan batas 2 MiB untuk pratinjau. V
 - Pemeriksaan bundel aplikasi kini mencakup kembali dari video. Dengan kode lama hasilnya gagal (kiri -393 px), dengan kode baru lulus.
 - `npx vitest run` 28 lulus, Playwright Chromium 18 lulus (F15 baru), tsc, ESLint, RangeStream dan pemeriksaan bundel lulus.
 - Belum diuji: WebKit, Android 15, ketuk dua kali dengan mouse pada video berkontrol bawaan.
+
+## Versi 0.11.1 · video Beranda bisa digulir, tepi layar (27 Desember 2026)
+
+- `Card` menerima `reel`. Video yang diketuk dibuka di `/lihat/:id` dengan `clips: true`: filter dan urutan sama dengan linimasa, hanya postingan berisi video, dan album dimulai dari video yang diketuk. Halaman daftar yang tidak berisi video dilewati otomatis.
+- Garis di tepi: `innerWidth` membulatkan lebar layar Redmi (392,73 px) menjadi 392, sehingga halaman yang menunggu di samping terlihat 0,73 px. `src/ui/swipe.ts` kini membulatkan ke atas dan memberi jarak 16 px untuk halaman yang menunggu. Diukur dari tangkapan layar sebelum perbaikan: baris tepi kanan Beranda 1.244, tanpa halaman sebelah 34.
+- Halaman `/live/:id` tetap dipakai dari Lanjut menonton.

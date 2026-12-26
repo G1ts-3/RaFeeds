@@ -8,6 +8,10 @@ export const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matc
 const narrow = matchMedia('(max-width: 599px)')
 /** Di layar lebar menu berada di samping, jadi halaman langsung diganti tanpa geseran. */
 export const slides = () => narrow.matches && !reduced()
+/** Lebar layar HP bisa pecahan (392,7 px). Dibulatkan ke atas supaya halaman sebelah tidak mengintip di tepi. */
+const span = () => Math.ceil(document.documentElement.getBoundingClientRect().width)
+/** Jarak tambahan untuk halaman yang hanya menunggu di samping. */
+const gap = 16
 type Move = { end: () => void; landed: boolean; over: boolean }
 let on: HTMLElement | undefined,
   move: Move | undefined,
@@ -50,13 +54,14 @@ function put(el: HTMLElement, at: 'on' | 'side' | 'off') {
  */
 export function park() {
   if (!androidApp || !on || isSliding()) return
-  const here = tabs.indexOf(on.dataset.path!)
+  const here = tabs.indexOf(on.dataset.path!),
+    width = span()
   document.querySelectorAll<HTMLElement>('main.swipes').forEach((el) => {
     if (el === on) return
     if (here < 0 || !slides()) return put(el, 'off')
     if (el.dataset.at !== 'side') put(el, 'side')
     el.setAttribute('aria-hidden', 'true')
-    el.style.transform = at((tabs.indexOf(el.dataset.path!) > here ? 1 : -1) * innerWidth)
+    el.style.transform = at((tabs.indexOf(el.dataset.path!) > here ? 1 : -1) * (width + gap))
   })
 }
 // Lebar layar berubah saat HP diputar, jadi halaman yang menunggu di samping ikut dipindah.
@@ -73,7 +78,7 @@ function still() {
 const at = (x: number) => 'translate3d(' + x + 'px, 0, 0)'
 /** Menggeser halaman yang tampil dan pasangannya bersamaan. way 0 berarti kembali ke tempat semula. */
 function run(from: HTMLElement, to: HTMLElement | undefined, side: number, offset: number, way: number) {
-  const width = innerWidth,
+  const width = span(),
     options: KeyframeAnimationOptions = {
       duration: offset ? 260 : 300,
       easing: offset ? ease : 'cubic-bezier(0.3, 0.2, 0.1, 1)',
@@ -183,7 +188,7 @@ export function sideDrag(path: string, go: (to: string) => void) {
   const index = tabs.indexOf(path)
   if (move?.landed) move.end()
   const page = move || pending ? undefined : on,
-    width = innerWidth,
+    width = span(),
     moves = slides()
   let side = 0,
     mate: HTMLElement | undefined
