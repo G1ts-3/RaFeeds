@@ -312,27 +312,57 @@ async function mixed(source: Source, filter: Filter, mix: Mix, version: number, 
   const next: Cursor | undefined = ids.length > count ? ['', ''] : undefined
   return { items: await postsByIds(source.db, ids.slice(0, count)), next }
 }
+type Rows = { items: Post[]; next?: Cursor; loading: boolean }
+const shelves = new WeakMap<Source, Map<string, { version: number; rows: Rows }>>()
+const shelf = (source: Source) => {
+  const map = shelves.get(source) ?? new Map<string, { version: number; rows: Rows }>()
+  shelves.set(source, map)
+  return map
+}
+const rowKey = (filter: Filter, mix?: Mix) => JSON.stringify([filter, mix ?? null])
+/** Hasil terakhir disimpan supaya halaman yang dibuka lagi langsung berisi sejak gambar pertama. */
+async function readRows(source: Source, key: string, version: number, count: number, signal: AbortSignal) {
+  const [filter, mix] = JSON.parse(key) as [Filter, Mix | null]
+  const found =
+    mix && mix.order !== 'baru'
+      ? await mixed(source, filter, mix, version, count)
+      : await page(source.db, filter, undefined, count, signal)
+  const rows: Rows = { ...found, loading: false },
+    map = shelf(source),
+    slot = key + count
+  map.delete(slot)
+  map.set(slot, { version, rows })
+  if (map.size > 10) map.delete(map.keys().next().value!)
+  return rows
+}
+/** Menyiapkan data halaman menu sebelum dibuka. */
+export function warmRows(source: Source, version: number, pages: [Filter, number, Mix?][]) {
+  for (const [filter, limit, mix] of pages) {
+    const key = rowKey(filter, mix)
+    if (shelf(source).get(key + limit)?.version !== version)
+      void readRows(source, key, version, limit, source.signal).catch(() => {})
+  }
+}
 export function useRows(filter: Filter, limit = 18, mix?: Mix) {
   const { source, version } = useSession(),
-    key = JSON.stringify([filter, mix ?? null])
+    key = rowKey(filter, mix)
   const [saved, save] = useRemember('pages-' + key, 1)
-  const [state, set] = useState<{ items: Post[]; next?: Cursor; loading: boolean }>({
-    items: [],
-    loading: true,
-  })
+  const [state, set] = useState<Rows>(
+    () => shelf(source).get(key + limit * saved)?.rows ?? { items: [], loading: true },
+  )
   const [pos, setPos] = useState({ key, pages: saved })
   const pages = pos.key === key ? pos.pages : 1
   useEffect(() => {
+    const ready = shelf(source).get(key + limit * pages)
+    if (ready?.version === version) {
+      set(ready.rows)
+      return
+    }
     const abort = new AbortController()
     set((s) => ({ ...s, loading: true }))
-    const [filter, mix] = JSON.parse(key) as [Filter, Mix | null]
-    const load =
-      mix && mix.order !== 'baru'
-        ? mixed(source, filter, mix, version, limit * pages)
-        : page(source.db, filter, undefined, limit * pages, abort.signal)
-    load
+    readRows(source, key, version, limit * pages, abort.signal)
       .then((r) => {
-        if (!abort.signal.aborted) set({ ...r, loading: false })
+        if (!abort.signal.aborted) set(r)
       })
       .catch(() => {
         if (!abort.signal.aborted) set({ loading: false, items: [] })

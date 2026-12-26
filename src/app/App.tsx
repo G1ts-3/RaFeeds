@@ -1,4 +1,13 @@
-import { lazy, Suspense, useEffect, useCallback, useLayoutEffect, useRef, useState } from 'react'
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import { Link, NavLink, Navigate, useLocation, useNavigate } from 'react-router'
 import {
   Home,
@@ -16,12 +25,13 @@ import {
   Heart,
 } from 'lucide-react'
 import { useRegisterSW } from 'virtual:pwa-register/react'
-import { appName, useSession, isDrive, Session, useBack } from './session'
+import { appName, useSession, isDrive, Session, useBack, warmRows } from './session'
 import type { Source } from '../data/db'
 import { demo } from '../data/demo'
 import { drive, type Account, type Drive } from '../data/drive'
 import { androidApp, connectAndroid, forgetAndroid, type Connection } from '../data/android'
 import { Feed, Continue, Detail } from '../features/feed'
+import { Update } from '../features/update'
 import { GlassNav } from '../ui/nav'
 import { nextQueue, prepare } from '../features/queue'
 import { ownsSwipe, reduced, settled, sideDrag, slideTo, tabs, Track } from '../ui/swipe'
@@ -218,6 +228,12 @@ function Privacy() {
             </p>
           </>
         )}
+        {androidApp && (
+          <>
+            <h2>Pembaruan</h2>
+            <p>Halaman Pengaturan menanyakan versi terbaru ke GitHub. Data akun tidak dikirim.</p>
+          </>
+        )}
         <h2>Keluar dan hapus data</h2>
         <p>
           Buka Pengaturan lalu pilih Keluar dari perangkat untuk menghapus data lokal akun aktif. Gunakan
@@ -284,6 +300,7 @@ function Preferences() {
             <small>Diambil dari halaman publik X, TikTok, Instagram dan IDN, tanpa login.</small>
           </>
         )}
+        {androidApp && <Update />}
         {!androidDemo && !androidApp && (
           <details>
             <summary>Cara memasang {appName}</summary>
@@ -357,8 +374,19 @@ function SourcePage() {
     </>
   )
 }
+const desktop = matchMedia('(min-width: 1280px)')
+/** Panel samping hanya ada di layar lebar, jadi HP tidak ikut menyiapkannya. */
+const useWide = () =>
+  useSyncExternalStore(
+    (change) => {
+      desktop.addEventListener('change', change)
+      return () => desktop.removeEventListener('change', change)
+    },
+    () => desktop.matches,
+  )
 function Shell() {
-  const { channels, source, leave, busy, memory, prefs, version, renew } = useSession()
+  const wide = useWide()
+  const { channels, source, leave, busy, memory, prefs, version, renew, mix, order } = useSession()
   const loc = useLocation(),
     nav = useNavigate(),
     back = useBack(),
@@ -381,6 +409,20 @@ function Shell() {
   const pull = useRef<HTMLDivElement>(null),
     fresh = useRef(renew)
   fresh.current = renew
+  // Isi menu lain disiapkan saat senggang.
+  useEffect(() => {
+    if (!tabs.includes(path)) return
+    const timer = setTimeout(
+      () =>
+        warmRows(source, version, [
+          [{ mode: 'feed' }, 18, { order: 'acak', stamp: mix.feed, lead: mix.lead }],
+          [{ mode: 'stories' }, 72],
+          [{}, 18, { order, stamp: mix.explore }],
+        ]),
+      900,
+    )
+    return () => clearTimeout(timer)
+  }, [source, version, path, mix, order])
   useEffect(() => {
     if (full || !source.prefetch || prefs.saver) return
     const timer = setTimeout(() => {
@@ -564,7 +606,7 @@ function Shell() {
         )}
         {view}
       </main>
-      {!full && kind !== 'post' && (
+      {wide && !full && kind !== 'post' && (
         <aside>
           <Continue compact />
           <h2>Kreator terbaru</h2>

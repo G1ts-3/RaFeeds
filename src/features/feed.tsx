@@ -22,7 +22,7 @@ import { dateLabel, day, fmt, platforms, resume, video, type Asset, type Post } 
 import { useBack, usePost, useRows, useSession, isDrive } from '../app/session'
 import { Avatar, Dialog, Empty, Header, Logo, Pager } from '../ui/common'
 import { Picture, useMedia, useVisible } from '../ui/media'
-import { reduced } from '../ui/swipe'
+import { reduced, useArrived } from '../ui/swipe'
 import { prepareAfter, setMuted, trackFocus, useMuted } from '../ui/focus'
 import { Lightbox } from './lightbox'
 export const target = (p: Post) =>
@@ -154,7 +154,7 @@ export function Card({ p, detail = false }: { p: Post; detail?: boolean }) {
   const initial = useRef(i)
   useLayoutEffect(() => {
     const el = strip.current
-    if (el) el.scrollLeft = initial.current * el.clientWidth
+    if (el && initial.current) el.scrollLeft = initial.current * el.clientWidth
     return () => clearTimeout(settle.current)
   }, [])
   const frame = useRef<HTMLDivElement>(null),
@@ -163,12 +163,13 @@ export function Card({ p, detail = false }: { p: Post; detail?: boolean }) {
     [playing, play] = useState(false),
     [open, setOpen] = useState<{ index: number; time?: number; origin: string }>()
   // Web dengan Drive harus mengunduh seluruh file dulu, jadi di sana video menunggu diketuk.
+  const arrived = useArrived()
   const auto = !detail && video(a) && !prefs.saver && !reduced() && (!!a.local || !!source.direct)
   useEffect(() => {
-    if (!auto) return
+    if (!auto || !arrived) return
     clock.current = 0
     return trackFocus({ el: frame.current!, set: play, prepare: () => source.prefetch?.(a, false) })
-  }, [auto, a, source])
+  }, [auto, arrived, a, source])
   const show = (item: Asset, n: number, e: React.MouseEvent) => {
     const time = playing && clock.current > 0.5 ? clock.current : undefined
     if (video(item)) setMuted(false)
@@ -359,9 +360,10 @@ export function Tile({ p }: { p: Post }) {
   )
 }
 export function Grid({ items }: { items: Post[] }) {
+  const arrived = useArrived()
   return (
     <div className="gridMedia">
-      {items.map((p) => (
+      {(arrived ? items : items.slice(0, 9)).map((p) => (
         <Tile key={p.id} p={p} />
       ))}
     </div>
@@ -369,7 +371,8 @@ export function Grid({ items }: { items: Post[] }) {
 }
 function Stories() {
   const { marks } = useSession(),
-    { items } = useRows({ mode: 'stories' }, 72)
+    { items } = useRows({ mode: 'stories' }, 72),
+    arrived = useArrived()
   const groups = new Map<string, Post[]>()
   for (const p of items) {
     const key = p.channel.id + day(p)
@@ -380,7 +383,7 @@ function Stories() {
     .sort((a, b) => Number(a.seen) - Number(b.seen))
   return list.length ? (
     <section className="stories" aria-label="Story">
-      {list.map(({ p, seen }) => (
+      {(arrived ? list : list.slice(0, 7)).map(({ p, seen }) => (
         <Link aria-label={'Story ' + p.channel.name + ' ' + dateLabel(p)} key={p.id} to={target(p)}>
           <span className={'ring ' + (seen ? 'seen' : '')}>
             <Avatar c={p.channel} size={56} />
@@ -394,7 +397,8 @@ function Stories() {
 export function Feed() {
   const { busy, fresh, showNew, source, leave, channels, mix, renew } = useSession(),
     rows = useRows({ mode: 'feed' }, 18, { order: 'acak', stamp: mix.feed, lead: mix.lead }),
-    [broken, noPhoto] = useState(false)
+    [broken, noPhoto] = useState(false),
+    arrived = useArrived()
   return (
     <>
       <header className="bar homebar">
@@ -457,10 +461,10 @@ export function Feed() {
           )}
         </Empty>
       )}
-      {rows.items.map((p) => (
+      {(arrived ? rows.items : rows.items.slice(0, 2)).map((p) => (
         <Card key={p.id} p={p} />
       ))}
-      <Pager {...rows} />
+      {arrived && <Pager {...rows} />}
     </>
   )
 }

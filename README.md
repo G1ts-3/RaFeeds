@@ -7,7 +7,7 @@
 <a href="https://github.com/G1ts-3/RaFeeds/releases/latest"><img src="assets/download.gif" alt="Unduh RaFeeds" width="420"></a>
 
 ![Android](https://img.shields.io/badge/ANDROID-8.0%2B-75E2BF?style=flat-square&labelColor=101315)
-![Versi](https://img.shields.io/badge/VERSI-0.4.0-FFC85A?style=flat-square&labelColor=101315)
+![Versi](https://img.shields.io/badge/VERSI-0.5.0-FFC85A?style=flat-square&labelColor=101315)
 ![React](https://img.shields.io/badge/REACT-19%20%2F%20TYPESCRIPT-7CC4FF?style=flat-square&labelColor=101315)
 ![Drive](https://img.shields.io/badge/GOOGLE%20DRIVE-HANYA%20DIBACA-FF9CC8?style=flat-square&labelColor=101315)
 
@@ -52,6 +52,7 @@
 2. Buka berkasnya di HP dan izinkan pemasangan dari sumber ini bila diminta.
 3. Pilih **Sambungkan Drive**, lalu masuk dengan akun Google yang dipakai RaKeepsake.
 4. Folder `RaKeepsake` ditemukan otomatis. Pembukaan pertama menyusun daftar arsip dulu, jadi lebih lama dari biasanya.
+5. Pembaruan berikutnya bisa dipasang dari **Pengaturan → Pembaruan aplikasi**. Android akan meminta izin memasang aplikasi sekali saja.
 
 Belum punya arsip? Pilih **Coba demo** untuk melihat aplikasinya tanpa akun Google.
 

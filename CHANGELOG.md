@@ -1,5 +1,17 @@
 # Catatan perubahan
 
+## v0.5.0
+
+### Ditambahkan
+- **Pengaturan → Pembaruan aplikasi**: cek rilis terbaru di GitHub, lihat isinya, unduh, dan pasang langsung dari aplikasi.
+- Berkas pembaruan diperiksa dulu (SHA-256, nama paket, versi, dan tanda tangan) sebelum pemasang dibuka.
+
+### Diperbaiki
+- Pindah menu tidak lagi membekukan layar. Halaman lama dan baru sekarang bergeser bersamaan.
+- Koleksi dibuka tanpa membaca seluruh arsip, dan Beranda serta Jelajah langsung berisi saat dibuka lagi.
+
+Pengguna v0.4.0 perlu memasang versi ini secara manual sekali. Pembaruan berikutnya bisa dari dalam aplikasi.
+
 ## v0.4.0
 
 Rilis publik pertama RaFeeds untuk Android.

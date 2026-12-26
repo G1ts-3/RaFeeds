@@ -187,6 +187,20 @@ export type Cursor = [string, string]
 export async function page(db: DB, filter: Filter = {}, after?: Cursor, limit = 18, signal?: AbortSignal) {
   const items: Post[] = []
   if (filter.ids?.length === 0 || filter.channels?.length === 0) return { items, next: undefined }
+  if (filter.ids && !filter.q) {
+    // Favorit, simpanan dan riwayat dibaca langsung, tanpa menelusuri seluruh arsip.
+    const rank = (p: Post) => -Date.parse(p.saved)
+    const compare = (a: [number, string], b: [number, string]) => a[0] - b[0] || indexedDB.cmp(a[1], b[1])
+    const from = after && ([-Date.parse(after[0]), after[1]] as [number, string])
+    const found = (await postsByIds(db, [...new Set(filter.ids)]))
+      .filter((p) => match(p, filter) && (!from || compare([rank(p), p.id], from) > 0))
+      .sort((a, b) => compare([rank(a), a.id], [rank(b), b.id]))
+    const last = found[limit - 1]
+    return {
+      items: found.slice(0, limit),
+      next: found.length > limit && last ? ([last.saved, last.id] as Cursor) : undefined,
+    }
+  }
   const tx = db.transaction(['posts', 'search'])
   const posts = tx.objectStore('posts')
   const term = normalized(filter.q?.slice(0, 128) ?? '')

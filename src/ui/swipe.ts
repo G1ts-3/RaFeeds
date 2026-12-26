@@ -1,44 +1,94 @@
-// Geser antar menu utama. Halaman mengikuti jari, lalu View Transition menyambung halaman lama dan baru.
+// Geser antar menu utama. Halaman mengikuti jari, lalu halaman lama dan baru bergeser bersama di kompositor.
+import { startTransition, useEffect, useState } from 'react'
 export const tabs = ['/', '/jelajah', '/video', '/koleksi']
 const ease = 'cubic-bezier(0.22, 1, 0.36, 1)'
 export const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches
-let ready: (() => void) | undefined
-/** Dipanggil setelah halaman baru terpasang. Menunggu isinya sebentar agar tidak bergeser dalam keadaan kosong. */
+type Leaving = { main: HTMLElement; way: number; offset: number; y: number }
+let leaving: Leaving | undefined,
+  sliding = false,
+  finish: (() => void) | undefined
+const waiting = new Set<() => void>()
+/** Dipanggil saat halaman baru baru saja terpasang, sebelum layar digambar. */
 export function settled() {
-  const done = ready
-  if (!done) return
-  ready = undefined
-  const until = performance.now() + 180
-  const check = () => {
-    if (performance.now() > until || document.querySelector('main :is(article, .tile, .panel, .empty)'))
-      done()
-    else setTimeout(check, 16)
+  const from = leaving
+  leaving = undefined
+  const main = document.querySelector<HTMLElement>('main')
+  if (!from || !main || from.main.isConnected) return
+  const root = document.documentElement
+  root.dataset.slide = from.way > 0 ? 'next' : 'prev'
+  // Halaman lama yang asli dipakai lagi sebagai lapisan yang bergeser keluar, jadi tidak ada salinan atau jeda.
+  const ghost = document.createElement('div')
+  ghost.className = 'ghost ' + (from.main.querySelector('.viewer') ? 'immersive' : 'shell')
+  ghost.inert = true
+  ghost.setAttribute('aria-hidden', 'true')
+  from.main.style.transform = from.main.style.transition = ''
+  from.main.querySelectorAll('video').forEach((v) => v.pause())
+  ghost.append(from.main)
+  document.body.append(ghost)
+  if (from.y) ghost.scrollTop = from.y
+  const width = innerWidth,
+    // Setelah digeser jari, lanjutkan dengan laju jari. Setelah diketuk, mulai lebih lembut.
+    options: KeyframeAnimationOptions = {
+      duration: from.offset ? 260 : 300,
+      easing: from.offset ? ease : 'cubic-bezier(0.3, 0.2, 0.1, 1)',
+      fill: 'both',
+    },
+    x = (v: number) => ({ transform: 'translate3d(' + v + 'px, 0, 0)' })
+  const moves = [
+    ghost.animate([x(from.offset), x(-from.way * width)], options),
+    main.animate([x(from.offset + from.way * width), x(0)], options),
+  ]
+  moves.forEach((m) => m.pause())
+  // Kedua halaman digambar dulu di posisi awal. Tanpa ini beberapa frame pertama terlewat dan tampak melompat.
+  requestAnimationFrame(() => requestAnimationFrame(() => finish === end && moves.forEach((m) => m.play())))
+  const timer = setTimeout(() => finish?.(), 900)
+  finish = () => {
+    finish = undefined
+    clearTimeout(timer)
+    moves.forEach((m) => m.cancel())
+    ghost.remove()
+    delete root.dataset.slide
+    sliding = false
+    const run = [...waiting]
+    waiting.clear()
+    run.forEach((f) => f())
   }
-  check()
+  const end = finish
+  moves[1].finished.then(() => finish === end && end()).catch(() => {})
 }
 export function slideTo(from: string, to: string, go: () => void, offset = 0) {
+  finish?.()
   const a = tabs.indexOf(from),
-    b = tabs.indexOf(to)
-  if (a < 0 || b < 0 || a === b || reduced() || !document.startViewTransition) {
+    b = tabs.indexOf(to),
+    main = document.querySelector<HTMLElement>('main')
+  if (a < 0 || b < 0 || a === b || reduced() || !main) {
     go()
     return
   }
-  const root = document.documentElement
-  root.dataset.slide = b > a ? 'next' : 'prev'
-  root.style.setProperty('--drag', offset + 'px')
-  const change = document.startViewTransition(
-    () =>
-      new Promise<void>((resolve) => {
-        ready = resolve
-        setTimeout(resolve, 500)
-        go()
-      }),
-  )
-  change.ready.catch(() => {})
-  void change.finished.finally(() => {
-    delete root.dataset.slide
-    root.style.removeProperty('--drag')
-  })
+  const mine: Leaving = { main, way: b > a ? 1 : -1, offset, y: scrollY }
+  leaving = mine
+  sliding = true
+  // Navigasi yang tidak jadi terpasang tidak boleh meninggalkan tanda.
+  setTimeout(() => {
+    if (leaving !== mine) return
+    leaving = undefined
+    sliding = false
+    waiting.forEach((f) => f())
+    waiting.clear()
+  }, 1500)
+  go()
+}
+/** False selama halaman masih bergeser. Dipakai untuk merender bagian yang terlihat lebih dulu. */
+export function useArrived() {
+  const [arrived, set] = useState(() => !sliding)
+  useEffect(() => {
+    if (arrived) return
+    const done = () => startTransition(() => set(true))
+    if (!sliding) return done()
+    waiting.add(done)
+    return () => void waiting.delete(done)
+  }, [arrived])
+  return arrived
 }
 /** Menggerakkan elemen halaman secara horizontal selama jari menyentuh layar. */
 export function sideDrag(el: HTMLElement, path: string, go: (to: string) => void) {

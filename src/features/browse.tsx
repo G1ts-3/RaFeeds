@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Camera, RefreshCw } from 'lucide-react'
+import { useArrived } from '../ui/swipe'
 import { makeFace } from '../ui/media'
 import { Link, useLocation } from 'react-router'
 import {
@@ -43,12 +44,13 @@ export function Explore() {
     // Hasil pencarian teks lebih mudah dibaca urut tanggal.
     sort = filter.q && order === 'acak' ? 'baru' : order,
     rows = useRows(filter, 18, { order: sort, stamp: mix.explore })
+  const arrived = useArrived()
   const query = normalized(filter.q ?? '')
   const people = channels.filter(
     (c) =>
       (!filter.channels || filter.channels.includes(c.id)) &&
       (!filter.platform || filter.platform === c.platform) &&
-      normalized(c.name + ' @' + c.handle).includes(query),
+      (!query || normalized(c.name + ' @' + c.handle).includes(query)),
   )
   const patch = (v: Filter) => apply({ ...filter, ...v })
   return (
@@ -132,7 +134,7 @@ export function Explore() {
       </div>
       {people.length > 0 && !filter.type && !filter.from && !filter.to && (
         <div className="stories people">
-          {people.slice(0, 18).map((c) => (
+          {people.slice(0, arrived ? 18 : 7).map((c) => (
             <Link key={c.id} to={'/kreator/' + c.id}>
               <Avatar c={c} size={56} />
               {c.name}

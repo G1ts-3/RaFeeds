@@ -29,6 +29,7 @@ import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.json.JSONException;
+import org.json.JSONObject;
 
 /**
  * Semua permintaan halaman dijawab di sini: aset paket, otorisasi, dan GET Drive tertentu.
@@ -49,6 +50,7 @@ public final class MainActivity extends Activity {
     private WebView view;
     private DriveGate gate;
     private FaceGate faces;
+    private UpdateGate updates;
     private static final int PICK = 71;
     private ValueCallback<Uri[]> picked;
 
@@ -56,6 +58,7 @@ public final class MainActivity extends Activity {
         super.onCreate(state);
         gate = new DriveGate(this);
         faces = new FaceGate(this);
+        updates = new UpdateGate(this);
         view = new WebView(this);
         view.setBackgroundColor(0);
         setContentView(view);
@@ -150,6 +153,7 @@ public final class MainActivity extends Activity {
                 : new WebResourceResponse("image/jpeg", null, 200, "OK", headers(), new FileInputStream(file));
         }
         if (path.startsWith("/faces/")) return faces(path, uri);
+        if (path.startsWith("/update/")) return update(path);
         m = THUMB.matcher(path);
         if (m.matches()) {
             String id = m.group(2), version = version(uri);
@@ -269,12 +273,27 @@ public final class MainActivity extends Activity {
         } catch (JSONException e) { return error(502, "Bad Gateway"); }
     }
 
+    private WebResourceResponse update(String path) {
+        try {
+            switch (path) {
+                case "/update/check": return json(updates.check().toString());
+                case "/update/download":
+                    updates.download();
+                    return json(updates.state().toString());
+                case "/update/state": return json(updates.state().toString());
+                case "/update/install": return json(new JSONObject().put("result", updates.install()).toString());
+                default: return error(404, "Not Found");
+            }
+        } catch (JSONException e) { return error(502, "Bad Gateway"); }
+    }
+
     private static boolean local(Uri url) {
         return "https".equals(url.getScheme()) && HOST.equals(url.getAuthority());
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         if (request == DriveGate.REQUEST) gate.answer(data); // Data hasil gagal memuat alasan dari Google.
+        else if (request == UpdateGate.ALLOW) updates.allowed();
         else if (request == PICK) {
             if (picked != null) picked.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data));
             picked = null;

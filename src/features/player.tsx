@@ -8,7 +8,7 @@ import { Picture, useMedia, MediaError } from '../ui/media'
 import { Actions, Author } from './feed'
 import { nextQueue, prepare, shuffle } from './queue'
 import { setMuted, useMuted } from '../ui/focus'
-import { reduced as calm, sideDrag, Track } from '../ui/swipe'
+import { reduced as calm, sideDrag, Track, useArrived } from '../ui/swipe'
 function useSeen(p: Post, active = true) {
   const { mark } = useSession()
   useEffect(() => {
@@ -176,7 +176,9 @@ function Slide({
   const [failed, fail] = useState(''),
     [buffer, buffering] = useState(false)
   const [visible, reveal] = useState(false)
-  const { src, error } = useMedia(isVideo ? a : undefined, requested && active)
+  // Pemutar baru dinyalakan setelah halaman selesai bergeser. Pratinjaunya sudah tampil lebih dulu.
+  const arrived = useArrived()
+  const { src, error } = useMedia(isVideo ? a : undefined, requested && active && arrived)
   const el = useRef<HTMLVideoElement>(null),
     start = useRef([0, 0, 0]),
     playing = active && !paused && !held && !hidden && !caption

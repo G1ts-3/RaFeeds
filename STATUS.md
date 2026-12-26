@@ -113,6 +113,17 @@ Hasil: 22 unit, 11 E2E Chromium (termasuk cubit dan tarik untuk mengacak), 17 pe
 
 Belum diuji: seluruh 77 kanal X sampai selesai, dan butir 0.3.0 yang belum diuji.
 
+## Versi 0.5.0 · pembaruan dari aplikasi (26 Desember 2026)
+
+- `UpdateGate.java`, `Versions.java` dan `src/features/update.tsx`: Pengaturan menanyakan rilis terbaru ke GitHub, mengunduh APK dengan progres, lalu membuka pemasang Android. Sebelum itu ukuran, SHA-256 dari GitHub, nama paket, versionCode dan tanda tangan dicocokkan. Unduhan hanya dari repo ini dan `*.githubusercontent.com`.
+- Izin baru `REQUEST_INSTALL_PACKAGES`. Berkas dibagikan ke pemasang lewat FileProvider yang hanya mencakup `cache/update`.
+
+Hasil: 22 unit, 11 E2E Chromium, pemeriksaan bundel Android dan uji `RangeStream` lulus. Di Redmi, build uji 0.3.9 menemukan rilis 0.4.0 dalam 1 detik, mengunduh 6,4 MB dalam 4,7 detik, lolos verifikasi, lalu membuka halaman izin.
+
+**Pindah menu** (`src/ui/swipe.ts`): View Transition diganti. Elemen `main` lama yang asli dipindah ke lapisan `.ghost` dan bergeser bersama halaman baru memakai transform saja. `useArrived()` menunda isi di bawah layar dan pemutar video sampai geseran selesai. `useRows` menyimpan hasil terakhir di memori dan menu lain disiapkan saat senggang. Filter `ids` membaca langsung per kunci. Panel samping tidak dirender di bawah 1280 px. Di Redmi, jeda frame terpanjang per perpindahan sebelumnya 133 sampai 417 ms (13 perpindahan). Sekarang jeda saat geseran umumnya di bawah 45 ms, sesekali sekitar 100 ms saat Video pertama kali dibuka, dengan persiapan 22 sampai 180 ms sebelum bergerak.
+
+Belum diuji: pemasangan sampai selesai setelah izin diberikan, karena izin harus dinyalakan pemilik.
+
 ## Pekerjaan lanjutan
 
 Konfigurasi Drive hanya melalui `.env.local` sesuai [panduan setup](docs/13-SETUP-RILIS.md). Scope awal drive.file tidak dinaikkan otomatis. Gunakan folder Kreator yang sudah ditinjau. Folder campuran dan Ruang Oshi tidak didukung. File tanpa bukti kanal ditampilkan dalam daftar tinjauan. Perbaikan pemetaan file tak dikenal secara manual masih terbatas. Cakupan perubahan Drive, konflik metadata lanjutan, pemulihan posisi setelah otorisasi ulang, dan pembaruan bertahap pada arsip besar masih perlu validasi.
