@@ -1,5 +1,18 @@
 # Catatan perubahan
 
+## v0.11.0
+
+### Ditambahkan
+- Ketuk dua kali di sisi kanan video untuk maju 5 detik, di sisi kiri untuk mundur 5 detik. Ketukan berikutnya menambah 5 detik lagi. Berlaku di menu Video, pemutar gulir, Live, dan video layar penuh dari Beranda. Di Story, ketukan tetap untuk pindah Story.
+- Tampilan bersih: ikon mata menyembunyikan semua tombol dan keterangan. Tetap aktif saat menggulir ke video berikutnya. Ikon mata yang samar atau tombol kembali HP memunculkannya lagi.
+
+### Diperbaiki
+- Beranda tidak lagi hitam setelah kembali dari video. Posisi dan urutan postingannya tetap sama.
+- Garis hijau tebal di sekitar kotak pencarian Jelajah dihilangkan.
+
+### Diubah
+- Satu ketukan pada video menjeda sekitar seperempat detik kemudian, karena aplikasi menunggu kemungkinan ketukan kedua.
+
 ## v0.10.0
 
 ### Ditambahkan

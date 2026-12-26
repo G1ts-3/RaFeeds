@@ -40,9 +40,9 @@ function put(el: HTMLElement, at: 'on' | 'side' | 'off') {
   el.removeAttribute('aria-hidden')
   el.style.top = y ? -y + 'px' : ''
   if (bar) bar.style.translate = y ? '0 ' + y + 'px' : ''
-  if (at !== 'off') return
-  el.style.transform = ''
-  el.removeAttribute('data-tucked')
+  // Halaman yang tadinya menunggu di samping layar tidak boleh membawa geserannya saat ditampilkan lagi.
+  if (at !== 'side') el.style.transform = ''
+  if (at === 'off') el.removeAttribute('data-tucked')
 }
 /**
  * Di aplikasi, halaman menu lain menunggu persis di samping layar dalam keadaan sudah tergambar.

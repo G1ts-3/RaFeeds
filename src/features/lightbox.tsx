@@ -1,14 +1,28 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { X } from 'lucide-react'
+import { EyeOff, X } from 'lucide-react'
 import { resume, video, type Asset, type Post } from '../domain/model'
 import { useCore } from '../app/session'
 import { MediaError, Picture, useMedia } from '../ui/media'
+import { playPause, Unclean, useJump } from '../ui/jump'
 import { useOverlay } from '../ui/overlay'
 import { Actions, Author } from './feed'
-function Clip({ p, a, active, from }: { p: Post; a: Asset; active: boolean; from?: number }) {
+function Clip({
+  p,
+  a,
+  active,
+  from,
+  clean,
+}: {
+  p: Post
+  a: Asset
+  active: boolean
+  from?: number
+  clean: boolean
+}) {
   const { marks, mark } = useCore(),
     ref = useRef<HTMLVideoElement>(null),
+    jump = useJump(ref),
     { src, error } = useMedia(a, active),
     [failed, fail] = useState(false),
     [ready, show] = useState(false)
@@ -43,7 +57,8 @@ function Clip({ p, a, active, from }: { p: Post; a: Asset; active: boolean; from
           ref={ref}
           src={src}
           className={ready ? 'shown' : ''}
-          controls
+          controls={!clean}
+          {...jump.touch(clean ? () => playPause(ref.current) : undefined)}
           playsInline
           autoPlay
           onLoadedMetadata={(e) => {
@@ -53,6 +68,7 @@ function Clip({ p, a, active, from }: { p: Post; a: Asset; active: boolean; from
           onError={() => fail(true)}
         />
       )}
+      {jump.mark}
     </>
   )
 }
@@ -73,6 +89,7 @@ export function Lightbox({
   const root = useRef<HTMLDivElement>(null),
     strip = useRef<HTMLDivElement>(null),
     [at, setAt] = useState(index),
+    [clean, setClean] = useState(false),
     back = useOverlay(() => close(at))
   useLayoutEffect(() => {
     strip.current!.scrollLeft = index * strip.current!.clientWidth
@@ -184,7 +201,7 @@ export function Lightbox({
   return createPortal(
     <div
       ref={root}
-      className="lightbox"
+      className={'lightbox' + (clean ? ' clean' : '')}
       role="dialog"
       aria-modal="true"
       aria-label="Media layar penuh"
@@ -208,7 +225,7 @@ export function Lightbox({
         {p.assets.map((a, n) => (
           <div className="slide" key={a.id} inert={n !== at}>
             {Math.abs(n - at) > 1 ? null : video(a) ? (
-              <Clip p={p} a={a} active={n === at} from={n === index ? from : undefined} />
+              <Clip p={p} a={a} active={n === at} from={n === index ? from : undefined} clean={clean} />
             ) : (
               <div className="zoom">
                 <Picture post={p} index={n} tile={p.assets.length > 1} eager />
@@ -227,7 +244,13 @@ export function Lightbox({
             {at + 1}/{p.assets.length}
           </span>
         )}
+        {video(p.assets[at]) && (
+          <button className="icon" aria-label="Tampilan bersih" onClick={() => setClean(true)}>
+            <EyeOff />
+          </button>
+        )}
       </div>
+      {clean && <Unclean close={() => setClean(false)} />}
       <div
         className="lightBottom"
         onClickCapture={(e) => {

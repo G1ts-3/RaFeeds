@@ -463,3 +463,76 @@ test('F14 · postingan profil digulir terus, album digeser ke samping', async ({
     .toBeGreaterThan(0)
   await expect(on.locator('.playBadge')).toHaveCount(0)
 })
+test('F15 · ketuk dua kali melompat 5 detik, tampilan bersih, kotak cari', async ({
+  page,
+  context,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'Injeksi sentuhan menggunakan CDP Chromium.')
+  const cdp = await context.newCDPSession(page)
+  const taps = async (x: number, y: number, count: number) => {
+    for (let i = 0; i < count; i++) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      await page.waitForTimeout(90)
+    }
+  }
+  const v = page.locator('video'),
+    time = () => v.evaluate((el: HTMLVideoElement) => el.currentTime),
+    paused = () => v.evaluate((el: HTMLVideoElement) => el.paused)
+  const exit = page.getByRole('button', { name: 'Tampilkan tombol' })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Coba demo' }).tap()
+  // Kontrol bawaan di halaman Live.
+  await page.locator('[data-post=G] .mediaBtn').tap()
+  await expect.poll(() => v.evaluate((el: HTMLVideoElement) => el.duration)).toBe(48)
+  await v.evaluate((el: HTMLVideoElement) => {
+    el.pause()
+    el.currentTime = 20
+  })
+  const r = (await v.boundingBox())!,
+    mid = r.y + r.height * 0.35
+  await taps(r.x + r.width * 0.85, mid, 2)
+  await expect.poll(time).toBeCloseTo(25, 0)
+  await expect(page.locator('.jump')).toHaveCount(0)
+  await taps(r.x + r.width * 0.15, mid, 3)
+  await expect.poll(time).toBeCloseTo(15, 0)
+  await page.getByRole('button', { name: 'Tampilan bersih' }).tap()
+  await expect.poll(async () => (await v.boundingBox())!.height).toBe(page.viewportSize()!.height)
+  await expect(v).not.toHaveAttribute('controls')
+  await page.waitForTimeout(650)
+  await taps(300, 300, 2)
+  await expect.poll(time).toBeCloseTo(20, 0)
+  await page.goBack()
+  await expect(exit).toHaveCount(0)
+  await expect(page).toHaveURL(/live\/G$/)
+  await page.goBack()
+  // Pemutar gulir: satu ketukan menjeda, dua ketukan melompat tanpa menjeda.
+  await page.getByRole('link', { name: 'Video', exact: true }).tap()
+  await expect.poll(time).toBeGreaterThan(0)
+  await page.waitForTimeout(400)
+  await taps(300, 380, 2)
+  await expect(page.locator('.jump.ahead')).toHaveText('5 detik')
+  await page.waitForTimeout(700)
+  expect(await paused()).toBe(false)
+  await taps(80, 380, 1)
+  await expect.poll(paused).toBe(true)
+  await page.waitForTimeout(400)
+  await page.getByRole('button', { name: 'Tampilan bersih' }).first().tap()
+  const top = page.locator('main[data-at=on] .panel.on .viewerTop'),
+    bottom = page.locator('main[data-at=on] .panel.on .viewerBottom')
+  await expect(top).toBeHidden()
+  await expect(bottom).toBeHidden()
+  await expect(page.locator('nav')).toBeHidden()
+  await taps(80, 380, 1)
+  await expect.poll(paused).toBe(false)
+  await exit.tap()
+  await expect(bottom).toBeVisible()
+  await expect(page.locator('nav')).toBeVisible()
+  await expect(page).toHaveURL(/video$/)
+  await page.getByRole('link', { name: 'Jelajah', exact: true }).tap()
+  const find = page.getByRole('searchbox', { name: 'Cari arsip' })
+  await find.tap()
+  await expect(find).toBeFocused()
+  await expect(find).toHaveCSS('outline-style', 'none')
+})

@@ -187,3 +187,11 @@ Belum diuji langsung di Samsung A15 atau Android 15.
 Konfigurasi Drive hanya melalui `.env.local` sesuai [panduan setup](docs/13-SETUP-RILIS.md). Scope web tetap drive.file. Di Android, izin baca penuh baru dipakai setelah disetujui pengguna. Gunakan folder Kreator yang sudah ditinjau. Folder campuran dan Ruang Oshi tidak didukung. File tanpa bukti kanal ditampilkan dalam daftar tinjauan. Perbaikan pemetaan file tak dikenal secara manual masih terbatas. Cakupan perubahan Drive, konflik metadata lanjutan, pemulihan posisi setelah otorisasi ulang, dan pembaruan bertahap pada arsip besar masih perlu validasi.
 
 Foto dan klip privat kecil dibatasi 8 MiB, dengan batas 2 MiB untuk pratinjau. Video besar atau ukuran tak diketahui tidak diunduh seluruhnya. Jalur internal khusus streaming privat belum tersedia. Shell dan gambar demo dapat digunakan offline setelah precache selesai, sedangkan video memerlukan koneksi ke server lokal. Belum ada publikasi, perubahan APK, penulisan file Drive, kredensial atau data pengguna nyata.
+
+## Versi 0.11.0 · lompat 5 detik, tampilan bersih, Beranda hitam (27 Desember 2026)
+
+- `src/ui/jump.tsx` memuat ketuk dua kali dan tombol tampilan bersih. Dipakai `player.tsx` (Video, `/lihat`, Live) dan `lightbox.tsx`. Pada video dengan kontrol bawaan, bagian tengah dan bilah bawah tetap milik browser. Story dikecualikan karena ketukannya berpindah Story.
+- Beranda hitam: di aplikasi Android, `park()` menaruh halaman menu di samping layar dengan `transform`. Kembali lewat riwayat menampilkan halaman tanpa geseran, dan `put(el, 'on')` tidak membersihkan `transform` itu. Direproduksi di Redmi (`translate3d(-392px)` pada halaman yang tampil), diperbaiki di `src/ui/swipe.ts`.
+- Pemeriksaan bundel aplikasi kini mencakup kembali dari video. Dengan kode lama hasilnya gagal (kiri -393 px), dengan kode baru lulus.
+- `npx vitest run` 28 lulus, Playwright Chromium 18 lulus (F15 baru), tsc, ESLint, RangeStream dan pemeriksaan bundel lulus.
+- Belum diuji: WebKit, Android 15, ketuk dua kali dengan mouse pada video berkontrol bawaan.

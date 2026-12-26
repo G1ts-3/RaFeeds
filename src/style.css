@@ -1095,6 +1095,13 @@ aside {
   min-height: 48px;
   color: var(--text);
 }
+/* Kursor dan warna ikon sudah menandai kolom yang aktif. */
+.search input:focus-visible {
+  outline: 0;
+}
+.search:focus-within > svg {
+  color: var(--accent);
+}
 .filters,
 .samples {
   display: grid;
@@ -2242,4 +2249,74 @@ body:has(.peek) {
   width: 100%;
   height: 8px;
   accent-color: var(--accent);
+}
+/* Lompat 5 detik dan tampilan bersih */
+.jump {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  bottom: 0;
+  width: 42%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: #fff;
+  font-size: 0.86rem;
+  font-weight: 600;
+  text-shadow: 0 1px 6px #000;
+  background: #ffffff24;
+  pointer-events: none;
+  animation: jump 0.65s ease-out both;
+}
+.jump svg {
+  width: 34px;
+  height: 34px;
+}
+.jump.back {
+  left: 0;
+  border-radius: 0 50% 50% 0 / 0 50% 50% 0;
+}
+.jump.ahead {
+  right: 0;
+  border-radius: 50% 0 0 50% / 50% 0 0 50%;
+}
+@keyframes jump {
+  from {
+    opacity: 0;
+  }
+  15%,
+  65% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+.unclean {
+  position: absolute;
+  z-index: 3;
+  right: 10px;
+  bottom: calc(14px + var(--bottom));
+  color: #fff;
+  background: #0f131566;
+  opacity: 0.6;
+}
+.clean .viewerTop,
+.clean .viewerBottom,
+.clean .lightTop,
+.clean .lightBottom,
+.immersive:has(.viewer.clean) > nav {
+  visibility: hidden;
+}
+.liveView.clean .liveMedia {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  aspect-ratio: auto;
+}
+.liveView.clean .liveMedia video {
+  max-height: none;
+  object-fit: contain;
 }

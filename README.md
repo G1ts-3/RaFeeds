@@ -7,7 +7,7 @@
 <a href="https://github.com/G1ts-3/RaFeeds/releases/latest"><img src="assets/download.gif" alt="Unduh RaFeeds" width="420"></a>
 
 ![Android](https://img.shields.io/badge/ANDROID-8.0%2B-75E2BF?style=flat-square&labelColor=101315)
-![Versi](https://img.shields.io/badge/VERSI-0.10.0-FFC85A?style=flat-square&labelColor=101315)
+![Versi](https://img.shields.io/badge/VERSI-0.11.0-FFC85A?style=flat-square&labelColor=101315)
 ![React](https://img.shields.io/badge/REACT-19%20%2F%20TYPESCRIPT-7CC4FF?style=flat-square&labelColor=101315)
 ![Drive](https://img.shields.io/badge/GOOGLE%20DRIVE-HANYA%20DIBACA-FF9CC8?style=flat-square&labelColor=101315)
 
@@ -69,6 +69,8 @@ Belum punya arsip? Pilih **Coba demo** untuk melihat aplikasinya tanpa akun Goog
 
 **🎬 Video, Story & Live**
 - Geser atas dan bawah untuk pindah video. Dua video berikutnya sudah disiapkan lebih dulu.
+- Ketuk dua kali di sisi kanan video untuk maju 5 detik, di sisi kiri untuk mundur 5 detik. Terus ketuk untuk melompat lebih jauh.
+- Ikon mata menyembunyikan semua tombol dan keterangan, jadi hanya videonya yang terlihat.
 - Rekaman live panjang dialirkan langsung dari Drive dan bisa dilanjutkan dari posisi terakhir.
 
 **👆 Tahan untuk pratinjau**

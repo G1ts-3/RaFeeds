@@ -20,6 +20,7 @@ import {
   Maximize,
   RectangleHorizontal,
   RectangleVertical,
+  EyeOff,
   X,
 } from 'lucide-react'
 import {
@@ -42,6 +43,7 @@ import { Lightbox } from './lightbox'
 import { nextQueue, prepare, shuffle } from './queue'
 import { setMuted, useMuted } from '../ui/focus'
 import { reduced as calm, sideDrag, Track, useArrived } from '../ui/swipe'
+import { Clean, playPause, useJump } from '../ui/jump'
 import { turn, turnable, useFlat, useUpright } from '../ui/turn'
 /** Album di slide yang sedang tampil. Deck menggesernya mengikuti jari. */
 type Album = { el: HTMLElement; at: number; count: number; go: (n: number) => void }
@@ -87,7 +89,9 @@ function Live({ p, from }: { p: Post; from?: number }) {
   const [start, setStart] = useState(!prefs.saver),
     [at] = useState(() => from ?? resume(p, m))
   const { src, error } = useMedia(a, start)
-  const [failed, setFailed] = useState('')
+  const [failed, setFailed] = useState(''),
+    [clean, setClean] = useState(false),
+    jump = useJump(ref)
   useSeen(p)
   useEffect(() => {
     const el = ref.current
@@ -109,7 +113,7 @@ function Live({ p, from }: { p: Post; from?: number }) {
     setStart(true)
   }
   return (
-    <div className="liveView">
+    <div className={'liveView' + (clean ? ' clean' : '')}>
       <Header title={p.kind === 'live' ? 'Live Replay' : 'Video'} back />
       <div className="liveMedia">
         {error || failed ? (
@@ -118,7 +122,8 @@ function Live({ p, from }: { p: Post; from?: number }) {
           <video
             ref={ref}
             playsInline
-            controls
+            controls={!clean}
+            {...jump.touch(clean ? () => playPause(ref.current) : undefined)}
             src={src}
             poster={a.local ? a.preview : undefined}
             onLoadedMetadata={(e) => {
@@ -150,6 +155,8 @@ function Live({ p, from }: { p: Post; from?: number }) {
             </div>
           </>
         )}
+        {jump.mark}
+        {clean && <Clean close={() => setClean(false)} />}
       </div>
       <div className="sheet">
         <Author p={p} />
@@ -164,6 +171,12 @@ function Live({ p, from }: { p: Post; from?: number }) {
             }}
           >
             Dari awal
+          </button>
+        )}
+        {src && !error && !failed && (
+          <button className="action" onClick={() => setClean(true)}>
+            <EyeOff size={18} />
+            Tampilan bersih
           </button>
         )}
         <Actions p={p} />
@@ -187,8 +200,11 @@ function Slide({
   title,
   own,
   album,
+  tidy,
 }: {
   p: Post
+  /** Menyembunyikan tombol dan keterangan. */
+  tidy: () => void
   title?: string
   /** Dibuka dari profil pemilik postingan ini. */
   own?: boolean
@@ -233,6 +249,7 @@ function Slide({
   const arrived = useArrived(live)
   const { src, error } = useMedia(isVideo ? a : undefined, requested && active && arrived)
   const el = useRef<HTMLVideoElement>(null),
+    { tap, cancel, mark: jumped } = useJump(el),
     start = useRef([0, 0, 0]),
     playing = active && live && !paused && !held && !hidden && !caption
   const change = useCallback(
@@ -260,6 +277,7 @@ function Slide({
   // Slide yang ditinggalkan kembali ke awal, siap dibuka lagi.
   useEffect(() => {
     if (active) return
+    cancel()
     setAt(0)
     reveal(false)
     seek(0)
@@ -267,7 +285,7 @@ function Slide({
     buffering(false)
     expand(false)
     pause(prefs.saver || reduced)
-  }, [active, prefs.saver, reduced])
+  }, [active, prefs.saver, reduced, cancel])
   // Video berikutnya disiapkan setelah yang sekarang cukup terisi, supaya tidak berebut jaringan.
   const told = useRef(false)
   useEffect(() => {
@@ -368,9 +386,9 @@ function Slide({
     e.preventDefault()
     back()
   }
-  /** Ketukan pada video menjeda, ketukan pada foto membukanya untuk diperbesar. */
+  /** Ketukan pada video menjeda, dua ketukan melompat, ketukan pada foto membukanya untuk diperbesar. */
   function press(x: number, y: number) {
-    if (isVideo) toggle()
+    if (isVideo) tap(x, toggle)
     else setZoom((x || innerWidth / 2) + 'px ' + (y || innerHeight / 2) + 'px')
   }
   const label = paused ? 'Putar' : 'Jeda'
@@ -446,7 +464,8 @@ function Slide({
                   if (story) {
                     if (e.clientX < innerWidth / 2 && hasPrev) prev()
                     else next()
-                  } else press(e.clientX, e.clientY)
+                  } else if (isVideo && e.detail === 0) toggle()
+                  else press(e.clientX, e.clientY)
                 }
               }}
               onMouseDown={() => {
@@ -469,6 +488,7 @@ function Slide({
                 {paused ? <Play fill="white" /> : '…'}
               </button>
             )}
+            {active && jumped}
           </>
         )}
         <div className="viewerTop">
@@ -494,6 +514,9 @@ function Slide({
               </button>
             ) : (
               <div className="flex ml-auto">
+                <button className="icon" aria-label="Tampilan bersih" onClick={tidy}>
+                  <EyeOff />
+                </button>
                 {turnable && (
                   <button
                     className="icon"
@@ -621,8 +644,12 @@ function Deck({
   leave,
   render,
   album,
+  clean,
+  children,
 }: {
   story: boolean
+  clean: boolean
+  children?: ReactNode
   album?: RefObject<Album | undefined>
   count: number
   index: number
@@ -670,7 +697,7 @@ function Deck({
   return (
     <div
       ref={root}
-      className={'viewer ' + (story ? 'story' : '')}
+      className={'viewer ' + (story ? 'story' : '') + (clean ? 'clean' : '')}
       onWheel={(e) => {
         if (story || Math.abs(e.deltaY) < 30 || Date.now() - wheel.current < 450) return
         const to = index + Math.sign(e.deltaY)
@@ -691,6 +718,8 @@ function Deck({
         t.move(e.touches[0].clientX, e.touches[0].clientY, e.timeStamp)
         if (!t.axis) return
         if (!story && t.axis === 'x') {
+          // Tampilan bersih ditutup dulu sebelum pindah menu.
+          if (clean && !album) return
           side.current ??= album ? leaf(album.current) : sideDrag('/video', (to) => nav(to))
           side.current.move(t.dx)
           return
@@ -718,6 +747,7 @@ function Deck({
             </div>
           ))}
       </div>
+      {children}
     </div>
   )
 }
@@ -760,6 +790,7 @@ function Playlist({
 }) {
   const back = useBack(),
     [index, setIndex] = useRemember('index', first),
+    [clean, setClean] = useState(false),
     muted = useMuted()
   const select = useCallback(
     (i: number) => {
@@ -796,6 +827,7 @@ function Playlist({
       select={select}
       leave={back}
       album={title ? album : undefined}
+      clean={clean}
       render={(i, active) => (
         <Panel id={ids[i]} active={active} skip={next}>
           {(p) => (
@@ -810,6 +842,7 @@ function Playlist({
               album={title ? album : undefined}
               muted={muted}
               setMuted={setMuted}
+              tidy={() => setClean(true)}
               next={next}
               prev={prev}
               hasPrev={i > 0}
@@ -819,7 +852,9 @@ function Playlist({
           )}
         </Panel>
       )}
-    />
+    >
+      {clean && <Clean close={() => setClean(false)} />}
+    </Deck>
   )
 }
 const nothing = (back: () => void) => (
