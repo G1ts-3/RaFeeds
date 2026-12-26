@@ -59,6 +59,60 @@ Lihat [README](README.md) untuk instalasi dan perintah lengkap. Buka [preview pr
 - `src/style.css`: navbar mengambang bergaya iOS frosted glass (`backdrop-filter`), header kaca tembus pandang, cincin Story gradien, dan mikro-interaksi ramah `prefers-reduced-motion`.
 - Perintah terverifikasi: `npm.cmd run lint`, `npm.cmd run typecheck`, `npm.cmd test` (**19 dari 19** uji Vitest lulus), `npm.cmd run test:e2e -- --project=chromium` (**9 dari 9** uji Chromium lulus pada build mode demo), dan `npm.cmd run build` (build produksi terpasang di Cloudflare Workers `rafeeds`). Uji Drive nyata dengan akun pengguna dan pemasangan PWA di HP dijalankan langsung pada perangkat pengguna.
 
+## Aplikasi Android dan sumber otomatis (26 Desember 2026)
+
+Atas permintaan pemilik, sumber tidak lagi dipilih manual dan versi utama untuk HP menjadi APK `RaFeeds.apk` (`id.rafeeds`), terpisah dari demo `id.rafeeds.demo`.
+
+- `src/data/drive.ts`: `locate()` mencari folder `RaKeepsake` milik akun pada setiap sinkronisasi awal dan menjadikannya sumber. Daftar centang dan konfirmasi sumber di `src/features/google.tsx` dihapus. Picker tetap ada sebagai cadangan bila dikonfigurasi dan folder tidak ditemukan. Scope tetap `drive.file`.
+- `android-app/`: WebView hanya dilayani aset paket dan proxy GET Drive. Google memblokir OAuth di WebView, jadi login memakai Google Play Services. Token tetap di memori native, tidak masuk ke JavaScript. Email akun disimpan di preferensi app agar bisa tersambung sendiri saat dibuka lagi.
+- Di APK, video dialirkan per rentang byte lewat `/media/`, tanpa batas 8 MiB. Foto tetap mengikuti batas lama. Seek melewati posisi 2 GB belum dijamin.
+- `public/_headers`: `connect-src` ditambah `blob:` agar avatar dari foto Drive tidak diblokir CSP. Perubahan ini belum diterbitkan ke hosting.
+- Kunci tanda tangan: `android-app/rafeeds.p12` dan `android-app/signing.properties`, diabaikan Git. Cadangkan keduanya. SHA-1: `39:97:0D:BC:1D:1A:95:09:9A:6D:34:91:1F:B4:F6:F6:90:C3:5D:25`.
+
+Lulus: lint, typecheck, 20 dari 20 unit, 9 dari 9 E2E Chromium (demo), build APK debug dan rilis, uji `RangeStream` di JVM, serta 10 pemeriksaan bundel Android di Chromium desktop dengan proxy tiruan dan akun fiktif (`.tmp/app-check.mjs`).
+
+**Uji di HP:** 0.1.0 dipasang pemilik di Redmi (Android 12) dan terbuka. Login ditolak Google dengan `UNREGISTERED_ON_API_CONSOLE` (logcat), tetapi app salah menampilkannya sebagai izin yang belum diberikan. Versi 0.1.1 meneruskan alasan dari Google. Setelah APK didaftarkan pemilik, login dan pembacaan arsip nyata berhasil. OAuth client Android untuk package dan SHA-1 di atas perlu dibuat di proyek Google Cloud yang sama dengan RaKeepsake.
+
+## Versi 0.2.0 · cepat dibuka, geser, dan video acak (26 Desember 2026)
+
+- **Buka ulang**: indeks akun terakhir tampil dulu, akun diverifikasi di latar (`verify()`), dan arsip dikunci bila izin dicabut atau akunnya berbeda. Tombol kembali menyembunyikan app. Pemeriksaan otomatis tidak menampilkan spanduk.
+- **Sinkronisasi** (`src/sync/scan.ts`): perubahan file biasa diterapkan langsung. Pemindaian penuh hanya untuk perubahan folder, hasil tak pasti, atau permintaan manual. Penanda `built` memulihkan susunan yang terputus. `replacePosts` hanya menulis baris yang berbeda.
+- **Media di APK**: `/thumb/` memakai pratinjau Drive, `/media/` mengalirkan video, `/prefetch/` menyiapkan sampai 2 MB awal video berikutnya. Cache privat maksimal 400 MB, dihapus saat keluar. Unduhan latar mengalah pada pemutar. Struktur folder tidak lagi diperiksa ulang per media, hanya saat sinkronisasi. Izin tetap diperiksa Drive per permintaan.
+- **Video** (`src/features/queue.ts`): urutan acak baru setiap membuka menu, yang belum ditonton lebih dulu. Kembali dari profil melanjutkan urutan yang sama.
+- **Gestur** (`src/ui/swipe.ts`): geser atas/bawah untuk video, samping untuk album, Story dan menu utama. Tombol panah disembunyikan di layar sentuh, tetap ada untuk pembaca layar dan mouse. Daftar bersambung otomatis tanpa tombol halaman.
+
+Hasil: 22 unit, 9 E2E Chromium, 16 pemeriksaan bundel Android dan uji `RangeStream` lulus. Di Redmi (Android 12, jaringan sekitar 275 KB/detik, 10.730 file, 5.504 postingan): buka ulang setelah dimatikan paksa sekitar 1,3 detik sampai gambar tampil, menu Video 0,6 sampai 1,0 detik, geser ke video berikutnya 0,26 sampai 0,41 detik.
+
+Batas: sentuhan yang dimulai saat animasi pindah menu (0,3 detik) belum selesai tidak terbaca. Video yang digeser sangat cepat sebelum sempat disiapkan tetap bergantung jaringan. 1.787 file belum bisa dipetakan ke kanal dari namanya. WebKit belum diuji ulang.
+
+## Versi 0.3.0 · Beranda ala X, acak, dan bilah kaca (26 Desember 2026)
+
+- **Ketuk langsung** (`src/features/lightbox.tsx`, `feed.tsx`, `player.tsx`): foto membuka layar penuh (geser, cubit, ketuk dua kali, tarik untuk menutup), video dan live langsung berputar dari posisi terakhir.
+- **Putar otomatis** (`src/ui/focus.ts`): satu video tanpa suara, yang paling dekat tengah layar. Mati saat hemat data atau gerakan dikurangi. Di web dengan Drive tetap menunggu ketukan karena file harus diunduh utuh.
+- **Acak murni** (`src/features/queue.ts`, `session.tsx`): Beranda, Jelajah dan Video. Bobot "belum ditonton lebih dulu" dari 0.2.0 dihapus atas permintaan pemilik. Urutan bertahan saat kembali dari halaman lain, diacak lagi lewat tombol muat ulang, tarik ke bawah, atau buka app. Jelajah punya Acak, Terbaru, Terlama.
+- **Foto profil**: selalu bulat. Kanal tanpa foto memakai cuplikan video (hanya APK). Foto bisa diganti per kanal dari Profil, disimpan di perangkat (`Prefs.faces`). Penanda `built` versi 2 menyusun ulang indeks lama.
+- **Akun Google**: `/me` di APK, `photoLink` di web (`img-src` di `public/_headers` ditambah `lh3.googleusercontent.com`, belum diterbitkan).
+- **Bilah menu** (`src/ui/nav.tsx`): lensa kaca mengikuti jari, hanya transform dan opacity.
+- **Antrean unduhan** (`DriveGate.java`): foto Beranda tidak lagi menunggu video. Tautan pratinjau diingat di memori.
+
+Keputusan: foto profil asli dari media sosial tidak diambil otomatis karena AGENTS.md melarang scraping. Arsip tidak memuatnya (0 dari 10.730 item). Bila RaKeepsake kelak mengunggah `avatar_<handle>.jpg` atau `pp_<handle>.jpg` ke folder yang sama, importer sudah memakainya otomatis.
+
+Hasil: 22 unit, 10 E2E Chromium, 16 pemeriksaan bundel Android dan uji `RangeStream` lulus. Di Redmi: 137 dari 137 kanal punya gambar, bilah yang ditahan median 16,7 ms per frame (p95 16,8, satu jeda 317 ms di sekitar pindah halaman), urutan Jelajah 0,12 sampai 0,24 detik, foto Beranda 0,8 sampai 1,4 detik, ketuk video 0,8 sampai 1,0 detik.
+
+Belum diuji: pemilih foto profil di HP (baru di Chromium), cubit untuk memperbesar, tarik ke bawah untuk mengacak, dan WebKit. Sebagian pengukuran foto di HP terganggu karena HP sedang dipakai.
+
+## Versi 0.4.0 · foto profil media sosial dan rilis publik (26 Desember 2026)
+
+- Keputusan 0.3.0 soal foto profil diganti pemilik: pengambilan dari halaman publik diizinkan. `FaceGate.java` dan `FaceParser.java` membaca X (widget linimasa), TikTok, Instagram dan IDN tanpa login atau cookie, dengan User-Agent `RaFeeds/<versi>`. `src/data/faces.ts` mengatur antrean per situs dan mematuhi jeda dari situs. Foto disimpan di HP, disegarkan tiap 14 hari, dan dihapus saat keluar. Bisa dimatikan di Pengaturan.
+- Urutan foto: pilihan pengguna, media sosial, lalu gambar arsip.
+- README baru, panduan lama pindah ke `docs/PANDUAN.md`, `CHANGELOG.md`, aset dari `scripts/readme_art.py`, dan workflow `.github/workflows/release.yml`.
+
+Perbaikan: tarik untuk mengacak kini juga berfungsi saat jari mulai di atas album.
+
+Hasil: 22 unit, 11 E2E Chromium (termasuk cubit dan tarik untuk mengacak), 17 pemeriksaan bundel Android dan uji `RangeStream` lulus. Parser diuji dengan halaman publik NASA dan IDN. Di Redmi: Instagram 8 dari 8 kanal, IDN 1 dari 1, TikTok 5 dari 5 sampel berhasil. X berhasil untuk akun aktif dengan batas 30 permintaan per jendela waktu. Tiga sampel akun X punya linimasa publik kosong dan memakai gambar arsip.
+
+Belum diuji: seluruh 77 kanal X sampai selesai, dan butir 0.3.0 yang belum diuji.
+
 ## Pekerjaan lanjutan
 
 Konfigurasi Drive hanya melalui `.env.local` sesuai [panduan setup](docs/13-SETUP-RILIS.md). Scope awal drive.file tidak dinaikkan otomatis. Gunakan folder Kreator yang sudah ditinjau. Folder campuran dan Ruang Oshi tidak didukung. File tanpa bukti kanal ditampilkan dalam daftar tinjauan. Perbaikan pemetaan file tak dikenal secara manual masih terbatas. Cakupan perubahan Drive, konflik metadata lanjutan, pemulihan posisi setelah otorisasi ulang, dan pembaruan bertahap pada arsip besar masih perlu validasi.

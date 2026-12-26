@@ -1,0 +1,43 @@
+plugins { id 'com.android.application' }
+
+def signing = new Properties()
+rootProject.file('signing.properties').withInputStream { signing.load(it) }
+
+android {
+    namespace 'id.rafeeds'
+    compileSdk 35
+    buildFeatures { buildConfig true }
+    defaultConfig {
+        applicationId 'id.rafeeds'
+        minSdk 26
+        targetSdk 35
+        versionCode 5
+        versionName '0.4.0'
+    }
+    signingConfigs {
+        own {
+            storeFile rootProject.file('rafeeds.p12')
+            storePassword signing.password
+            keyAlias 'rafeeds'
+            keyPassword signing.password
+        }
+    }
+    buildTypes {
+        debug { signingConfig signingConfigs.own }
+        release {
+            signingConfig signingConfigs.own
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    // Hasil Vite mode android, dibuat oleh build.mjs.
+    sourceSets.main.assets.srcDirs = [rootProject.file('../.tmp/android-app/web')]
+    androidResources { noCompress 'mp4', 'webp' }
+}
+
+dependencies { implementation 'com.google.android.gms:play-services-auth:22.0.0' }

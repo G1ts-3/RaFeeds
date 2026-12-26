@@ -32,7 +32,7 @@ Jangan otomatis menaikkan izin. `drive.metadata.readonly` saja tidak cukup untuk
 1. Muat script resmi Google Identity Services sesaat sebelum tombol sambung siap. Saat klik, gunakan `google.accounts.oauth2.initTokenClient` dan `requestAccessToken()`. Periksa callback error, scope aktual dan waktu kedaluwarsa. Jangan menganggap pop-up selalu berhasil.
 2. Simpan access token sementara di memori tab. Jangan simpan client secret, refresh token atau token di browser storage, URL, server log atau variabel Vite. Alur ini tidak menjanjikan refresh tanpa interaksi.
 3. Panggil `GET https://www.googleapis.com/drive/v3/about?fields=user(permissionId,displayName,emailAddress)` dengan Authorization Bearer dari memori. Gunakan hasil untuk mengikat sesi ke namespace lokal. Pisahkan tampilan identitas dari keputusan otorisasi. Jangan mengandalkan ID dari input pengguna.
-4. Beri pilihan sumber yang sudah dapat diakses aplikasi atau **Pilih dari Drive** dengan Picker. Pakai OAuth token aktif, nomor proyek sebagai app ID dan browser key yang dibatasi. Setelah pilihan, validasi metadata lagi lewat API. Batasi pengindeksan ke pilihan yang disetujui.
+4. Cari folder `RaKeepsake` yang terlihat oleh aplikasi dan jadikan sumber tanpa pemilihan manual (keputusan pemilik, 26 Desember 2026). Picker hanya cadangan bila folder tidak ditemukan. Validasi metadata lewat API dan batasi pengindeksan ke folder itu.
 5. Jika hanya file individual dapat dibaca, daftarkan mode `selected-files`. Jika root dan turunannya dapat dibaca, daftarkan mode `folder` dengan cakupan hasil aktual. Sediakan rincian tentang keterbatasan otomatisasi.
 6. Ketika token habis, hentikan request baru, simpan progres lokal, tutup akses media dan tampilkan **Sambungkan kembali**. Minta token baru lewat tindakan pengguna. Verifikasi ulang identitas sebelum memulihkan data.
 7. Bedakan **Keluar dari perangkat** dari **Cabut akses Google**. Keluar membersihkan sesi dan cache sensitif. Cabut akses memerlukan aksi terpisah, konfirmasi dan penjelasan dampak termasuk pada klien proyek Google yang sama. Jangan mencabut izin otomatis saat ganti akun.
@@ -44,3 +44,7 @@ Jangan otomatis menaikkan izin. `drive.metadata.readonly` saja tidak cukup untuk
 - Ikuti [indeks](08-INDEKS.md) saat akses dicabut. Berkas yang tidak bisa dijangkau tidak boleh muncul dari cache seolah masih tersedia.
 - Untuk pop-up terblokir atau kegagalan di PWA standalone, tampilkan instruksi membuka origin yang sama di browser lalu menyambung di sana. Jangan memindahkan kredensial melalui query atau clipboard. Catat jika standalone belum lolos.
 - Uji gantian antara tab browser dan PWA terpasang. Jangan mengasumsikan penyimpanan, akun atau sesi keduanya dibagi.
+
+## Pengecualian aplikasi Android
+
+Atas permintaan pemilik (26 Desember 2026), APK menampilkan indeks akun terakhir sebelum verifikasi selesai dan menyimpan pratinjau serta awal video di cache privat aplikasi. Verifikasi berjalan segera setelahnya. Keluar atau ganti akun menghapus cache. Versi web tetap mengikuti aturan awal.

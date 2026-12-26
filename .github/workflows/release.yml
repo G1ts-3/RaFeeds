@@ -1,0 +1,46 @@
+name: Rilis Android
+
+# APK ditandatangani di komputer pemilik dan dititipkan di branch "rilis".
+# Workflow ini memeriksanya lalu membuat GitHub Release.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  rilis:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.ref_name }}
+      SHA1: 39970dbc1d1a95099a6d34911fb4f6f690c35d25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Tes
+        run: |
+          npm ci
+          npm run typecheck
+          npm run lint
+          npm test
+      - name: Ambil dan periksa APK
+        run: |
+          set -euo pipefail
+          APK="RaFeeds-$TAG-release.apk"
+          git fetch --depth 1 origin rilis
+          git show "FETCH_HEAD:$APK" > "$RUNNER_TEMP/$APK"
+          TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$TOOLS/apksigner" verify --print-certs "$RUNNER_TEMP/$APK" | grep -qi "SHA-1 digest: $SHA1"
+          "$TOOLS/aapt2" dump badging "$RUNNER_TEMP/$APK" | grep -q "name='id.rafeeds'.*versionName='${TAG#v}'"
+      - name: Buat rilis
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          awk -v h="## $TAG" '$0==h{on=1;next} /^## /{on=0} on' CHANGELOG.md > "$RUNNER_TEMP/catatan.md"
+          test -s "$RUNNER_TEMP/catatan.md"
+          gh release create "$TAG" "$RUNNER_TEMP/RaFeeds-$TAG-release.apk" --title "$TAG" --notes-file "$RUNNER_TEMP/catatan.md" --verify-tag

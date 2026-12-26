@@ -2,7 +2,7 @@ import tseslint from 'typescript-eslint'
 import js from '@eslint/js'
 import hooks from 'eslint-plugin-react-hooks'
 export default tseslint.config(
-  { ignores: ['dist/**', '.tmp/**', 'playwright-report/**', 'test-results/**'] },
+  { ignores: ['dist/**', 'android-app/**/build/**', '.tmp/**', 'playwright-report/**', 'test-results/**'] },
   js.configs.recommended,
   {
     files: ['scripts/*.mjs'],

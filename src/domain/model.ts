@@ -53,6 +53,10 @@ export interface Prefs {
   theme: Theme
   saver: boolean
   groups: string[][]
+  /** Foto profil pilihan pengguna per kanal, data URL persegi kecil. */
+  faces?: Record<string, string>
+  /** Aplikasi Android: ambil foto profil publik dari media sosial. Bawaan menyala. */
+  webFaces?: boolean
 }
 export const defaults: Prefs = { theme: 'Sistem', saver: false, groups: [] }
 export type Scope = { accountKey: string; space: 'creator' | 'oshi'; sourceKey: string; epoch: number }

@@ -23,6 +23,7 @@ class Boundary extends Component<{ children: ReactNode }> {
   }
 }
 history.scrollRestoration = 'manual'
+if (import.meta.env.MODE === 'android') document.documentElement.dataset.app = ''
 createRoot(document.getElementById('root')!).render(
   <Boundary>
     <BrowserRouter>

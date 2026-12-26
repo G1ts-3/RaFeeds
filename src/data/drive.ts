@@ -1,5 +1,13 @@
 import { type Asset, type Scope, mergeMarks, type Marks } from '../domain/model'
-import { assemble, folder, validId, readable, type FileRow, type NodeRow, type RouteMap } from '../domain/importer'
+import {
+  assemble,
+  folder,
+  validId,
+  readable,
+  type FileRow,
+  type NodeRow,
+  type RouteMap,
+} from '../domain/importer'
 import { closeDB, database, getMarks, replacePosts, type Source } from './db'
 import { ApiError, scan, type Reader } from '../sync/scan'
 import { boundedBytes, byteCount, maxMedia, sniff, validateRange } from '../media/limits'
@@ -17,7 +25,8 @@ function broadcast() {
     channel.close()
   }
 }
-export function apiClient(token: string, signal: AbortSignal, expires: number) {
+/** Token null berarti aplikasi Android: permintaan lewat proxy native yang memasang otorisasi sendiri. */
+export function apiClient(token: string | null, signal: AbortSignal, expires: number) {
   async function request(path: string, query: Record<string, string>, extra?: AbortSignal, range?: string) {
     const combined = extra ? AbortSignal.any([extra, signal]) : signal
     for (let n = 0; ; n++) {
@@ -26,7 +35,9 @@ export function apiClient(token: string, signal: AbortSignal, expires: number) {
         window.dispatchEvent(new Event('rafeeds:expired'))
         throw new ApiError(401, 'Sesi habis.')
       }
-      const url = new URL('https://www.googleapis.com/drive/v3/' + path)
+      const url = new URL(
+        (token === null ? location.origin : 'https://www.googleapis.com') + '/drive/v3/' + path,
+      )
       url.search = new URLSearchParams(query).toString()
       const response = await fetch(url, {
         method: 'GET',
@@ -35,7 +46,10 @@ export function apiClient(token: string, signal: AbortSignal, expires: number) {
         credentials: 'omit',
         redirect: 'error',
         referrerPolicy: 'no-referrer',
-        headers: { Authorization: 'Bearer ' + token, ...(range ? { Range: range } : {}) },
+        headers: {
+          ...(token === null ? {} : { Authorization: 'Bearer ' + token }),
+          ...(range ? { Range: range } : {}),
+        },
       }).catch(() => {
         throw Error('Drive tidak terjangkau. Periksa koneksi dan konfigurasi akses.')
       })
@@ -76,7 +90,7 @@ export function apiClient(token: string, signal: AbortSignal, expires: number) {
       json('files', {
         q: (parent ? "'" + checked(parent) + "' in parents and " : '') + 'trashed=false',
         spaces: 'drive',
-        pageSize: '100',
+        pageSize: '1000',
         fields: 'nextPageToken,incompleteSearch,files(' + fields + ')',
         ...(pageToken ? { pageToken } : {}),
       }),
@@ -103,11 +117,8 @@ export function apiClient(token: string, signal: AbortSignal, expires: number) {
     request,
     api,
     about: async () =>
-      (await json('about', { fields: 'user(permissionId,displayName,emailAddress)' })).user as {
-        permissionId?: string
-        displayName?: string
-        emailAddress?: string
-      },
+      (await json('about', { fields: 'user(permissionId,displayName,emailAddress,photoLink)' })).user as
+        Account | undefined,
   }
 }
 export interface Drive extends Source {
@@ -118,16 +129,27 @@ export interface Drive extends Source {
   discover: () => Promise<string[]>
   pick: () => Promise<string[]>
   probe: (a: Asset, signal: AbortSignal) => Promise<void>
+  /** Memastikan akun yang aktif masih sama dengan indeks yang sedang tampil. */
+  verify: () => Promise<boolean>
 }
+export type Account = {
+  permissionId?: string
+  displayName?: string
+  emailAddress?: string
+  photoLink?: string
+}
+/** Dinaikkan saat aturan penyusunan berubah, supaya indeks lama disusun ulang tanpa memindai Drive. */
+const indexVersion = 2
 export async function drive(
-  token: string,
-  seconds: number,
-  picker: (token: string) => Promise<string[]>,
+  token: string | null,
+  seconds = Infinity,
+  picker: (token: string) => Promise<string[]> = async () => [],
+  cached?: Account,
 ): Promise<Drive> {
   const controller = new AbortController(),
     signal = controller.signal
   const { api, request, about } = apiClient(token, signal, Date.now() + seconds * 1000)
-  const user = await about()
+  const user = cached ?? (await about())
   if (!user?.permissionId || !validId.test(user.permissionId))
     throw Error('Identitas Google tidak dapat diverifikasi.')
   const scope: Scope = {
@@ -136,16 +158,25 @@ export async function drive(
     sourceKey: 'selected',
     epoch: Date.now(),
   }
-  broadcast()
+  if (token !== null) broadcast()
   const db = await database(scope)
-  const expiry = setTimeout(
-    () => window.dispatchEvent(new Event('rafeeds:expired')),
-    Math.max(0, seconds - 15) * 1000,
-  )
+  const expiry = Number.isFinite(seconds)
+    ? setTimeout(() => window.dispatchEvent(new Event('rafeeds:expired')), Math.max(0, seconds - 15) * 1000)
+    : undefined
   const urls = new Set<string>()
   let budget = 0,
     active = new Map<string, NodeRow>(),
-    revision = 0
+    revision = 0,
+    located = false,
+    pending = false
+  /** Catatan file dibaca saat sinkronisasi pertama, setelah halaman sempat tampil. */
+  async function warm() {
+    if (!pending) return
+    const rows = (await db.getAll('nodes')) as NodeRow[]
+    if (!pending) return
+    pending = false
+    active = new Map(rows.map((n) => [n.id, n]))
+  }
   async function authorize(id: string, version?: string) {
     signal.throwIfAborted()
     const row = active.get(id)
@@ -175,11 +206,28 @@ export async function drive(
       throw Error('Akses atau versi berubah. Sinkronkan arsip.')
     return f
   }
+  /** Folder RaKeepsake milik akun menjadi sumber tanpa pemilihan manual. */
+  async function locate() {
+    if (located) return
+    try {
+      const found = await src.discover()
+      if (!found.length) return
+      if (JSON.stringify([...found].sort()) !== JSON.stringify([...src.roots].sort())) await src.select(found)
+      located = true
+    } catch (e) {
+      if (signal.aborted || !src.roots.length) throw e
+    }
+  }
   async function sync(progress: (n: number) => void, rebuild = false) {
+    await warm()
+    await locate()
     const current = revision
-    if (!src.roots.length) return { added: 0 }
+    if (!src.roots.length) return { added: 0, missing: true }
     const result = await scan(db, api, src.roots, signal, progress, rebuild)
-    if (result.unchanged && active.size) return { added: 0, review: src.review.length }
+    // Folder yang hilang atau dibuat ulang dicari lagi pada sinkronisasi berikutnya.
+    if (result.limited) located = false
+    if (result.unchanged && active.size && (await db.get('sync', 'built')) === indexVersion)
+      return { added: 0, review: src.review.length }
     signal.throwIfAborted()
     if (current !== revision) throw Error('Pilihan sumber berubah.')
     const routes = new Map((await db.get('sync', 'routes')) as RouteMap | undefined)
@@ -192,8 +240,10 @@ export async function drive(
     signal.throwIfAborted()
     await db.put('sync', routes, 'routes')
     await replacePosts(db, posts, aliases, migrated)
+    await db.put('sync', indexVersion, 'built')
     active = new Map(result.nodes.map((n) => [n.id, n]))
     src.review = review.map((id) => active.get(id)?.name ?? 'Berkas tak dikenal')
+    await db.put('sync', src.review, 'review')
     const added = posts.filter((p) => !old.has(p.id)).length
     for (const p of posts) old.delete(p.id)
     return { added, review: review.length, limited: result.limited || !!old.size || !posts.length }
@@ -206,7 +256,7 @@ export async function drive(
     roots: ((await db.get('sync', 'roots')) as string[]) ?? [],
     review: [],
     name: user.emailAddress || user.displayName || 'Akun Google',
-    pick: () => picker(token),
+    pick: async () => (token === null ? [] : picker(token)),
     discover: async () => {
       signal.throwIfAborted()
       const found: FileRow[] = []
@@ -214,15 +264,14 @@ export async function drive(
       for (let i = 0; i < 5; i++) {
         const res = (await (
           await request('files', {
-            q: "mimeType='" + folder + "' and trashed=false",
+            q: "name='RaKeepsake' and mimeType='" + folder + "' and trashed=false",
             spaces: 'drive',
             pageSize: '100',
             fields: 'nextPageToken,files(' + fields + ')',
             ...(pageToken ? { pageToken } : {}),
           })
         ).json()) as { files?: FileRow[]; nextPageToken?: string }
-        for (const f of res.files ?? [])
-          if (!f.driveId && !f.trashed && f.mimeType === folder) found.push(f)
+        for (const f of res.files ?? []) if (!f.driveId && !f.trashed && f.mimeType === folder) found.push(f)
         const rk = found.filter((f) => f.name.trim().toLowerCase() === 'rakeepsake')
         if (rk.length) return rk.map((f) => f.id)
         if (!res.nextPageToken) break
@@ -232,7 +281,9 @@ export async function drive(
     },
     select: async (ids) => {
       signal.throwIfAborted()
+      located = true
       revision++
+      pending = false
       active.clear()
       src.review = []
       src.roots = [...new Set(ids.map(checked))]
@@ -245,7 +296,26 @@ export async function drive(
       navigator.locks
         ? navigator.locks.request('rafeeds-index', { signal }, () => sync(progress, rebuild))
         : sync(progress, rebuild),
-    open: async (a, abort, preview) => {
+    open: async (a, abort, preview, width = 1080) => {
+      if (token === null) {
+        // Drive memeriksa izin pada setiap permintaan. Struktur folder diperiksa ulang saat sinkronisasi.
+        abort.throwIfAborted()
+        signal.throwIfAborted()
+        const key = preview && a.preview ? a.preview : a.id,
+          row = pending ? ((await db.get('nodes', key)) as NodeRow | undefined) : active.get(key)
+        if (!row || !readable(row) || !row.roots.some((r) => src.roots.includes(r)))
+          throw Error('Akses file tidak tersedia.')
+        const v = row.version ?? row.modifiedTime ?? ''
+        if (preview || !row.mimeType.startsWith('video/'))
+          return {
+            src: '/thumb/' + checked(key) + '?' + new URLSearchParams({ v, w: String(width) }),
+            dispose: () => {},
+          }
+        const size = byteCount(row.size)
+        if (!size) throw Error('Ukuran video tidak diketahui.')
+        const query = new URLSearchParams({ v, size: String(size), type: row.mimeType })
+        return { src: '/media/' + checked(key) + '?' + query, dispose: () => {} }
+      }
       const id = preview && a.preview ? a.preview : a.id
       const f = await authorize(id, id === a.id ? a.version : undefined),
         size = byteCount(f.size)
@@ -288,6 +358,20 @@ export async function drive(
         throw e
       }
     },
+    photo:
+      token === null
+        ? '/me'
+        : user.photoLink?.startsWith('https://lh3.googleusercontent.com/')
+          ? user.photoLink
+          : undefined,
+    direct: token === null,
+    prefetch: (a, fresh) => {
+      if (token !== null || !byteCount(a.size)) return
+      const query = new URLSearchParams({ v: a.version, size: a.size!, fresh: fresh ? '1' : '0' })
+      void fetch('/prefetch/' + checked(a.id) + '?' + query, { signal }).catch(() => {})
+      new Image().src = '/thumb/' + checked(a.id) + '?' + new URLSearchParams({ v: a.version, w: '480' })
+    },
+    verify: async () => (await about())?.permissionId === user.permissionId,
     probe: async (a, abort) => {
       const f = await authorize(a.id, a.version),
         size = byteCount(f.size)
@@ -312,6 +396,10 @@ export async function drive(
     },
   }
   // Never restore previously indexed media until identity and source access are verified again.
-  await replacePosts(db, [])
+  // The Android app is the exception: its private index opens at once and verify() locks it on a mismatch.
+  if (cached) {
+    pending = true
+    src.review = ((await db.get('sync', 'review')) as string[]) ?? []
+  } else await replacePosts(db, [])
   return src
 }

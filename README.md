@@ -1,87 +1,126 @@
-# RaFeeds · Panduan proyek
+<div align="center">
 
-RaKeepsake mengarsipkan media ke Google Drive. RaFeeds menyajikannya sebagai feed pribadi yang bisa dibuka di browser atau dipasang di layar utama. Satu basis kode React melayani Android, iPhone dan desktop.
+<img src="assets/hero.gif" alt="RaFeeds: arsipmu, serasa scroll feed" width="100%">
 
-**RaFeeds 0.1.0** menyediakan demo lokal dengan delapan postingan. Nama, ikon dan warna identitas berada di `src/app/brand.json`. Integrasi Drive perlu konfigurasi sendiri dan pengujian akun nyata. Lihat [hasil dan batas pengujian](STATUS.md).
+<br>
 
-## Mulai dalam tiga langkah
+<a href="https://github.com/G1ts-3/RaFeeds/releases/latest"><img src="assets/download.gif" alt="Unduh RaFeeds" width="420"></a>
 
-1. Buka folder proyek yang berisi `package.json` di VS Code. Gunakan Node.js yang mendukung Vite 7. Versi yang diuji adalah Node 26.13.1 dan npm 11.20.0 di Windows.
-2. Pada salinan baru jalankan `npm.cmd ci`. Untuk proyek yang sudah terpasang, langsung jalankan `npm.cmd run dev -- --port 5173 --strictPort`. Buka [aplikasi lokal](http://localhost:5173/). Di luar PowerShell, perintah `npm` bisa dipakai sebagai pengganti `npm.cmd`.
-3. Pilih **Coba demo**. Geser album Nara, buka profilnya, lalu hubungkan kanal TikTok `@nara.clip`. Pilih **Video** untuk menonton klip. Dari Beranda buka **Sore di studio**, putar sampai detik ke-12, kembali, lalu pilih **Koleksi** untuk melanjutkan.
+![Android](https://img.shields.io/badge/ANDROID-8.0%2B-75E2BF?style=flat-square&labelColor=101315)
+![Versi](https://img.shields.io/badge/VERSI-0.4.0-FFC85A?style=flat-square&labelColor=101315)
+![React](https://img.shields.io/badge/REACT-19%20%2F%20TYPESCRIPT-7CC4FF?style=flat-square&labelColor=101315)
+![Drive](https://img.shields.io/badge/GOOGLE%20DRIVE-HANYA%20DIBACA-FF9CC8?style=flat-square&labelColor=101315)
 
-Mode demo tersimpan selama sesi tab. Favorit, simpanan, pasangan kanal, pengaturan, posisi album dan riwayat disimpan di IndexedDB. **Keluar demo** mempertahankan data. **Hapus data demo** di Pengaturan membersihkannya. Data browser untuk port 5173 dan 4173 terpisah.
+**Buka lagi semua yang disimpan RaKeepsake di Google Drive, dengan rasa scroll media sosial.**
 
-## Build dan pengujian
+</div>
 
-```powershell
-npm.cmd run lint
-npm.cmd run typecheck
-npm.cmd test
-npm.cmd run build
-npm.cmd run preview -- --port 4173 --strictPort
+<img src="assets/divider.svg" alt="" width="100%">
+
+## 🌿 Apa itu RaFeeds?
+
+[RaKeepsake](https://github.com/G1ts-3/RaKeepsake) menyimpan postingan, story, dan live ke Google Drive. RaFeeds menampilkannya kembali sebagai feed pribadi. Kamu tidak perlu lagi membuka folder Drive satu per satu.
+
+| Halaman | Isinya |
+| :--- | :--- |
+| **Beranda** | Postingan acak dari semua akun, story di atas, video berputar saat kamu berhenti di situ |
+| **Jelajah** | Grid semua arsip, pencarian, filter, dan urutan Acak / Terbaru / Terlama |
+| **Video** | Video vertikal satu per satu, selalu dengan urutan baru |
+| **Koleksi** | Favorit, simpanan, riwayat, dan video yang belum selesai ditonton |
+
+<img src="assets/flow.gif" alt="Media sosial disimpan RaKeepsake ke Drive, lalu ditonton di RaFeeds" width="100%">
+
+<img src="assets/layar.webp" alt="Beranda, foto layar penuh, Video, dan Jelajah di RaFeeds" width="100%">
+
+<div align="center"><sub>Tangkapan layar memakai data contoh bawaan.</sub></div>
+
+<img src="assets/divider.svg" alt="" width="100%">
+
+## 📲 Unduh & pasang
+
+<div align="center">
+
+<a href="https://github.com/G1ts-3/RaFeeds/releases/latest"><img src="assets/download.gif" alt="Unduh rilis RaFeeds" width="420"></a>
+
+</div>
+
+| Platform | Berkas | Persyaratan |
+| :--- | :--- | :--- |
+| **Android** | `RaFeeds-v*-release.apk` | Android 8.0 (API 26) atau lebih baru, dengan Google Play Services |
+
+1. Unduh berkas `.apk` dari [rilis terbaru](https://github.com/G1ts-3/RaFeeds/releases/latest).
+2. Buka berkasnya di HP dan izinkan pemasangan dari sumber ini bila diminta.
+3. Pilih **Sambungkan Drive**, lalu masuk dengan akun Google yang dipakai RaKeepsake.
+4. Folder `RaKeepsake` ditemukan otomatis. Pembukaan pertama menyusun daftar arsip dulu, jadi lebih lama dari biasanya.
+
+Belum punya arsip? Pilih **Coba demo** untuk melihat aplikasinya tanpa akun Google.
+
+<img src="assets/divider.svg" alt="" width="100%">
+
+## 🕹️ Fitur
+
+**🏠 Beranda**
+- Ketuk foto untuk membuka layar penuh, geser untuk slide lain, tarik ke bawah untuk menutup.
+- Video yang sedang di tengah layar berputar tanpa suara. Ketuk untuk menonton penuh dengan suara.
+- Tarik ke bawah atau ketuk tombol muat ulang untuk mengacak lagi.
+
+**🎬 Video, Story & Live**
+- Geser atas dan bawah untuk pindah video. Dua video berikutnya sudah disiapkan lebih dulu.
+- Rekaman live panjang dialirkan langsung dari Drive dan bisa dilanjutkan dari posisi terakhir.
+
+**👤 Kreator**
+- Foto profil diambil dari halaman publik X, TikTok, Instagram, dan IDN. Akun yang tidak terbaca memakai gambar dari arsip.
+- Foto profil bisa diganti sendiri dari galeri, dan beberapa akun milik orang yang sama bisa digabung.
+
+**⚡ Ringan**
+- Arsip terakhir langsung tampil saat aplikasi dibuka. Perubahan di Drive diperiksa di latar.
+- Mode hemat data, tema terang dan gelap, serta geser kiri dan kanan untuk pindah menu.
+
+<img src="assets/divider.svg" alt="" width="100%">
+
+## 🔒 Privasi
+
+- RaFeeds hanya membaca Drive. Aplikasi tidak menghapus, memindah, mengunggah, atau membagikan file.
+- Tidak ada server RaFeeds. Favorit, riwayat, dan daftar arsip disimpan di HP.
+- Token Google hanya ada di memori bagian Android dan tidak pernah masuk ke halaman web di dalam aplikasi.
+- Untuk foto profil, HP membuka halaman publik akun di arsipmu tanpa login. Situs itu bisa melihat nama akun yang dibuka dan alamat IP kamu. Fitur ini bisa dimatikan di **Pengaturan**.
+
+<img src="assets/divider.svg" alt="" width="100%">
+
+## 🧱 Teknologi
+
+| Bagian | Yang dipakai |
+| :--- | :--- |
+| Tampilan | React 19, TypeScript, Vite, Tailwind CSS |
+| Data di HP | IndexedDB, terpisah untuk tiap akun |
+| Aplikasi Android | Java, WebView dengan aset bawaan, Google Identity Services |
+| Media | Pratinjau dan aliran rentang byte dari Google Drive API |
+| Pengujian | Vitest dan Playwright |
+
+## 🛠️ Build dari source
+
+Demo web, cukup Node.js:
+
+```bash
+git clone https://github.com/G1ts-3/RaFeeds.git
+cd RaFeeds
+npm ci
+npm run dev
 ```
 
-Biarkan preview aktif lalu buka [preview produksi](http://localhost:4173/). Pengujian berikut dijalankan dari terminal kedua. Pengujian E2E memakai Chromium, Google Chrome yang terpasang dan WebKit. Skrip pengujian beban membuka server khusus pada port 5197 di mesin sendiri.
+APK Android membutuhkan Android SDK, JDK 17 atau lebih baru, dan kunci tanda tangan sendiri di `android-app/rafeeds.p12` dengan `android-app/signing.properties`. APK dengan kunci lain harus didaftarkan di proyek Google Cloud milikmu agar bisa login.
 
-```powershell
-npx.cmd playwright install chromium webkit
-npm.cmd run test:e2e
-npm.cmd run test:load
-npm.cmd run test:perf
+```bash
+npm run build:app
 ```
 
-Build statis di `dist/` memerlukan server HTTP dengan fallback SPA. Service worker tersedia pada build produksi. Gunakan localhost untuk uji komputer atau origin HTTPS yang telah diizinkan untuk uji HP. Lihat [panduan rilis dan pemulihan](docs/13-SETUP-RILIS.md) sebelum memasang di server. Simpan build sebelumnya agar bisa dikembalikan jika ada regresi. Pertahankan versi skema IndexedDB yang kompatibel saat rollback.
+Konfigurasi, pengujian, dan cara rilis ada di [panduan pengembangan](docs/PANDUAN.md). Riwayat perubahan ada di [CHANGELOG](CHANGELOG.md).
 
-## APK demo Android (opsional)
+<div align="center">
 
-Selain versi web/PWA, tersedia pembungkus demo offline Android di `android-demo/` (`id.rafeeds.demo`) untuk mencoba antarmuka dan pemutaran aset contoh langsung di HP tanpa internet atau akun Google.
+**RaFeeds** · arsipmu, serasa scroll feed
 
-Prasyarat: Android SDK (`platforms;android-35` dan `build-tools;36.0.0`), JDK (bisa diatur lewat `RAFEEDS_JDK` / `JAVA_HOME`), dan `ANDROID_HOME` jika SDK tidak berada di lokasi bawaan.
+dibuat oleh [@G1ts-3](https://github.com/G1ts-3)
 
-```powershell
-npm.cmd run build:android
-adb install -r RaFeeds-Demo.apk
-```
-
-Build ini memakai kunci pengembangan lokal di `.tmp/android/` yang diabaikan oleh `.gitignore`. Jangan menerbitkan kunci lokal tersebut untuk distribusi produksi.
-
-## Drive opsional
-
-Salin `.env.example` ke `.env.local` di mesin sendiri. Isi ID klien OAuth web, atur `VITE_ENABLE_DRIVE=true` dan daftarkan origin yang sesuai di Google Cloud. Google Picker bersifat opsional dan memerlukan konfigurasi tambahan pada [bagian 3 dan 4](docs/13-SETUP-RILIS.md). Mulai ulang Vite atau build kembali setelah konfigurasi berubah. Jangan menaruh client secret, token atau cookie di berkas frontend.
-
-Pilih sumber khusus Kreator dan periksa isi folder sebelum konfirmasi. Akses web ke file yang dulu diunggah RaKeepsake bergantung pada izin yang diberikan. Lihat [matriks akses](docs/07-DRIVE.md). Untuk file privat besar gunakan **Buka di Drive**. **Uji akses Range** hanya memeriksa dua byte di masing-masing dari tiga posisi.
-
-## Aset
-
-Semua aset siap pakai ada di `public/demo/` dan `public/icons/`. [Catatan aset dan prompt](docs/ASET.md) mencantumkan asal gambar. Versi sumber disimpan di `artwork/`. Bila diperlukan, buat ulang aset dengan `node scripts/art.mjs` dan `python scripts/clips.py` dari root proyek. Skrip video membutuhkan Pillow dan imageio-ffmpeg. Aplikasi tidak menjalankan encoder di browser.
-
-**Jangan masukkan kredensial ke chat.** Demo harus jalan tanpa akun Google. Saat perlu pengujian nyata, isi konfigurasi publik di mesin sendiri sesuai [panduan setup](docs/13-SETUP-RILIS.md).
-
-## Urutan baca
-
-| Perlu apa? | Baca |
-|---|---|
-| Instruksi lintas agen dan ringkasan Copilot | [AGENTS](AGENTS.md) · [Copilot](.github/copilot-instructions.md) |
-| Tujuan, prioritas dan batas produk | [01 · Produk](docs/01-PRODUK.md) |
-| Rute dan detail perilaku tiap layar | [02 · Layar dan alur](docs/02-LAYAR.md) |
-| Tampilan, tipografi, warna, gestur dan breakpoint | [03 · Desain](docs/03-DESAIN.md) |
-| Contoh komposisi layar dan skenario demo | [04 · Contoh visual](docs/04-CONTOH-LAYAR.md) |
-| Stack, batas modul dan struktur kode | [05 · Arsitektur](docs/05-ARSITEKTUR.md) |
-| Identitas kreator, album dan data lokal | [06 · Model data](docs/06-DATA.md) |
-| Izin Google dan uji akses backup | [07 · Akses Drive](docs/07-DRIVE.md) |
-| Pemindaian, sinkronisasi dan nama lama | [08 · Indeks](docs/08-INDEKS.md) |
-| Kesepakatan metadata dengan APK | [09 · Kontrak RaKeepsake](docs/09-RAKEEPSAKE.md) |
-| Pemutaran video, jaringan dan RAM | [10 · Media](docs/10-MEDIA.md) |
-| Instalasi, penyimpanan, keamanan dan privasi | [11 · PWA](docs/11-PWA-PRIVASI.md) |
-| Urutan implementasi dan syarat selesai | [12 · Tahapan](docs/12-TAHAPAN.md) |
-| Menyiapkan lingkungan sampai hosting | [13 · Setup dan rilis](docs/13-SETUP-RILIS.md) |
-| Skenario uji, perangkat dan bukti | [14 · Pengujian](docs/14-UJI.md) |
-| Data fiktif yang dapat dipakai ulang | [15 · Fixture](docs/15-FIXTURE.md) |
-| Sumber teknis dan asumsi terbuka | [16 · Referensi](docs/16-REFERENSI.md) |
-
-## Hasil yang mau dicapai
-
-Begitu membuka aplikasi setelah tersambung, Git langsung melihat arsip terakhir. Foto bisa digeser, nama kreator bisa diketuk dan rekaman panjang bisa dilanjutkan. Drive tetap menyimpan file asli. Versi awal menyimpan progres di perangkat masing-masing. Sinkronisasi progres lintas perangkat punya tahap terpisah.
-
-Tantangan pertama adalah membuktikan klien web bisa membaca file unggahan APK dan memutar video privat di kedua OS. Jangan menganggap nama folder atau login dengan email yang sama sudah membuktikan akses.
+<sub>© 2026 G1ts-3. All rights reserved.</sub>
+</div>

@@ -19,23 +19,52 @@ import { useRegisterSW } from 'virtual:pwa-register/react'
 import { appName, useSession, isDrive, Session, useBack } from './session'
 import type { Source } from '../data/db'
 import { demo } from '../data/demo'
+import { drive, type Account, type Drive } from '../data/drive'
+import { androidApp, connectAndroid, forgetAndroid, type Connection } from '../data/android'
 import { Feed, Continue, Detail } from '../features/feed'
+import { GlassNav } from '../ui/nav'
+import { nextQueue, prepare } from '../features/queue'
+import { ownsSwipe, reduced, settled, sideDrag, slideTo, tabs, Track } from '../ui/swipe'
 import { Logo, Avatar, Dialog, Header, Empty } from '../ui/common'
-const Player = lazy(() => import('../features/player'))
-const Explore = lazy(() => import('../features/browse').then((m) => ({ default: m.Explore })))
-const Library = lazy(() => import('../features/browse').then((m) => ({ default: m.Library })))
-const Profile = lazy(() => import('../features/browse').then((m) => ({ default: m.Profile })))
+const loadPlayer = () => import('../features/player'),
+  loadBrowse = () => import('../features/browse')
+const Player = lazy(loadPlayer)
+const Explore = lazy(() => loadBrowse().then((m) => ({ default: m.Explore })))
+const Library = lazy(() => loadBrowse().then((m) => ({ default: m.Library })))
+const Profile = lazy(() => loadBrowse().then((m) => ({ default: m.Profile })))
 const GoogleLogin = lazy(() => import('../features/google').then((m) => ({ default: m.GoogleLogin })))
 const Sources = lazy(() => import('../features/google').then((m) => ({ default: m.Sources })))
+const AndroidLogin = lazy(() => import('../features/google').then((m) => ({ default: m.AndroidLogin })))
 const androidDemo = import.meta.env.MODE === 'android-demo'
 const activeDrive =
-  !androidDemo && import.meta.env.VITE_ENABLE_DRIVE === 'true' && !!import.meta.env.VITE_GOOGLE_CLIENT_ID
+  androidApp ||
+  (!androidDemo && import.meta.env.VITE_ENABLE_DRIVE === 'true' && !!import.meta.env.VITE_GOOGLE_CLIENT_ID)
 const navs = [
   ['/', 'Beranda', Home],
   ['/jelajah', 'Jelajah', Compass],
   ['/video', 'Video', Clapperboard],
   ['/koleksi', 'Koleksi', Bookmark],
 ] as const
+function remembered(): Account | undefined {
+  try {
+    const a = JSON.parse(localStorage.getItem('account') ?? 'null') as Account | null
+    return a?.permissionId ? a : undefined
+  } catch {
+    return undefined
+  }
+}
+/** Mengunci tampilan bila izin sudah dicabut atau akun Google di HP ternyata berbeda. */
+async function check(source: { current?: Source }) {
+  const s = source.current as Drive | undefined
+  try {
+    const result = await connectAndroid('silent')
+    const denied = ['consent', 'cancelled', 'unregistered'].includes(result.status)
+    if (denied || (result.status === 'ok' && s && !(await s.verify())))
+      if (source.current === s) window.dispatchEvent(new Event('rafeeds:expired'))
+  } catch {
+    // Tanpa jaringan, arsip lokal tetap bisa dilihat.
+  }
+}
 interface InstallEvent extends Event {
   prompt: () => Promise<void>
 }
@@ -48,12 +77,16 @@ function Welcome({
   start,
   connect,
   expired,
+  initial,
+  switching,
 }: {
   start: () => void
   connect: (s: Source) => void
   expired: boolean
+  initial?: Connection
+  switching: boolean
 }) {
-  const [show, set] = useState(false)
+  const [show, set] = useState(switching)
   return (
     <main className="welcome">
       <div className="welcomeContent">
@@ -113,7 +146,9 @@ function Welcome({
       </div>
       {show && (
         <Dialog title="Sambungkan Drive" close={() => set(false)}>
-          {activeDrive ? (
+          {androidApp ? (
+            <AndroidLogin connect={connect} initial={initial} switching={switching} />
+          ) : activeDrive ? (
             <GoogleLogin connect={connect} />
           ) : (
             <>
@@ -163,7 +198,7 @@ function Privacy() {
       <div className="sheet">
         <h2>Arsip pribadi</h2>
         <p>
-          {appName} membaca metadata, foto, dan video dari sumber Google Drive yang kamu pilih. Izin
+          {appName} membaca metadata, foto, dan video dari folder RaKeepsake di akun Google Drive kamu. Izin
           drive.file secara teknis juga mendukung perubahan file. Aplikasi ini hanya membaca arsip. Demo
           memakai contoh fiktif lokal.
         </p>
@@ -173,6 +208,16 @@ function Privacy() {
           menghapusnya atau browser membersihkannya. Orang yang memakai profil browser yang sama mungkin bisa
           mengakses data lokal. Token Google hanya ada di memori sesi.
         </p>
+        {androidApp && (
+          <>
+            <h2>Foto profil</h2>
+            <p>
+              Aplikasi membuka halaman publik akun di arsipmu untuk mengambil foto profilnya, langsung ke
+              situs X, TikTok, Instagram dan IDN. Nama akun dan alamat IP kamu terlihat oleh situs itu. Akun
+              Google dan isi arsip tidak dikirim. Matikan di Pengaturan bila tidak perlu.
+            </p>
+          </>
+        )}
         <h2>Keluar dan hapus data</h2>
         <p>
           Buka Pengaturan lalu pilih Keluar dari perangkat untuk menghapus data lokal akun aktif. Gunakan
@@ -226,7 +271,20 @@ function Preferences() {
           Hemat data
         </label>
         <small>Matikan putar otomatis dan muat video setelah diketuk.</small>
-        {!androidDemo && (
+        {androidApp && isDrive(source) && (
+          <>
+            <label className="row">
+              <input
+                type="checkbox"
+                checked={prefs.webFaces !== false}
+                onChange={(e) => settings({ webFaces: e.target.checked })}
+              />
+              Foto profil dari media sosial
+            </label>
+            <small>Diambil dari halaman publik X, TikTok, Instagram dan IDN, tanpa login.</small>
+          </>
+        )}
+        {!androidDemo && !androidApp && (
           <details>
             <summary>Cara memasang {appName}</summary>
             <p>
@@ -300,12 +358,91 @@ function SourcePage() {
   )
 }
 function Shell() {
-  const { channels, source, leave, busy, memory } = useSession()
+  const { channels, source, leave, busy, memory, prefs, version, renew } = useSession()
   const loc = useLocation(),
+    nav = useNavigate(),
     back = useBack(),
-    path = loc.pathname
+    path = loc.pathname,
+    main = useRef<HTMLElement>(null)
   const [, kind, id] = path.split('/')
   const full = ['video', 'story', 'live'].includes(kind)
+  // Halaman lain disiapkan di latar supaya pindah menu tidak menunggu unduhan kode.
+  useEffect(() => {
+    void loadBrowse().catch(() => {})
+    void loadPlayer().catch(() => {})
+  }, [])
+  useLayoutEffect(settled, [loc.key])
+  const go = (url: string) => {
+    if (path !== url) slideTo(path, url, () => nav(url))
+    else if (url !== '/' && url !== '/jelajah') nav(url)
+    else if (scrollY > 8) window.scrollTo({ top: 0, behavior: reduced() ? 'auto' : 'smooth' })
+    else renew(url === '/' ? 'feed' : 'explore')
+  }
+  const pull = useRef<HTMLDivElement>(null),
+    fresh = useRef(renew)
+  fresh.current = renew
+  useEffect(() => {
+    if (full || !source.prefetch || prefs.saver) return
+    const timer = setTimeout(() => {
+      nextQueue(source)
+        .then((ids) => prepare(source, ids.slice(0, 2)))
+        .catch(() => {})
+    }, 2500)
+    return () => clearTimeout(timer)
+  }, [source, full, prefs.saver, version])
+  useEffect(() => {
+    const el = main.current
+    if (!el || !tabs.includes(path) || path === '/video') return
+    let touch: Track | null = null
+    const drag = sideDrag(el, path, (to) => nav(to))
+    // Tarik ke bawah dari puncak halaman untuk mengacak ulang.
+    const where = path === '/' ? 'feed' : path === '/jelajah' ? 'explore' : undefined
+    let top = false,
+      owned = false
+    const tug = (dy: number) => {
+      const ring = pull.current
+      if (!ring) return
+      const d = Math.min(92, dy * 0.45)
+      ring.style.transition = dy > 0 ? 'none' : ''
+      ring.style.transform = dy > 0 ? `translate(-50%, ${d}px) rotate(${d * 4}deg)` : ''
+      ring.style.opacity = dy > 0 ? String(Math.min(1, d / 50)) : ''
+    }
+    const start = (e: TouchEvent) => {
+      touch = e.touches.length > 1 ? null : new Track(e.touches[0].clientX, e.touches[0].clientY)
+      // Album dan baris geser memegang arah samping. Tarikan ke bawah tetap milik halaman.
+      owned = ownsSwipe(e.target, el)
+      top = !!where && scrollY <= 0
+    }
+    const move = (e: TouchEvent) => {
+      if (!touch) return
+      touch.move(e.touches[0].clientX, e.touches[0].clientY, e.timeStamp)
+      if (touch.axis === 'x') {
+        if (!owned) drag.move(touch.dx)
+      } else if (touch.axis === 'y' && top) tug(scrollY <= 0 ? touch.dy : 0)
+    }
+    const end = (e: TouchEvent) => {
+      if (touch?.axis === 'x') {
+        if (owned) return
+        touch.release(e.timeStamp)
+        drag.end(e.type === 'touchend' ? touch.dx : 0, touch.speed)
+      } else if (touch?.axis === 'y' && top) {
+        tug(0)
+        if (where && scrollY <= 0 && touch.dy > 150 && e.type === 'touchend') fresh.current(where)
+      }
+      touch = null
+    }
+    const passive = { passive: true }
+    el.addEventListener('touchstart', start, passive)
+    el.addEventListener('touchmove', move, passive)
+    el.addEventListener('touchend', end, passive)
+    el.addEventListener('touchcancel', end, passive)
+    return () => {
+      el.removeEventListener('touchstart', start)
+      el.removeEventListener('touchmove', move)
+      el.removeEventListener('touchend', end)
+      el.removeEventListener('touchcancel', end)
+    }
+  }, [path, nav])
   useLayoutEffect(() => {
     const key = 'scroll:' + loc.key
     const old = memory.get(key) as { y: number; index: number; anchor?: string; delta?: number } | undefined
@@ -385,42 +522,41 @@ function Shell() {
     }
   return (
     <div className={full ? 'immersive' : 'shell'}>
-      {!full && kind !== 'post' && (
-        <nav>
-          <Link className="navBrand" to="/">
-            <Logo />
-          </Link>
-          {navs.map(([url, label, Icon]) => (
-            <NavLink
-              to={url}
-              key={url}
-              aria-label={label}
-              onClick={() => {
-                if (path === url && scrollY > 0) {
-                  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
-                  window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' })
-                }
-              }}
-            >
-              <Icon />
-              <span>{label}</span>
-            </NavLink>
-          ))}
-          <div className="navFoot">
-            <NavLink to="/pengaturan" aria-label="Pengaturan">
-              <Settings />
-              <span>Pengaturan</span>
-            </NavLink>
-            {!isDrive(source) && (
-              <button aria-label="Keluar demo" onClick={() => leave(false)}>
-                <LogOut />
-                <span>Keluar demo</span>
-              </button>
-            )}
-          </div>
-        </nav>
+      {(!full || path === '/video') && kind !== 'post' && (
+        <GlassNav
+          path={path}
+          items={navs}
+          go={go}
+          before={
+            <Link className="navBrand" to="/">
+              <Logo />
+            </Link>
+          }
+          after={
+            <div className="navFoot">
+              <NavLink to="/pengaturan" aria-label="Pengaturan">
+                <Settings />
+                <span>Pengaturan</span>
+              </NavLink>
+              {!isDrive(source) && (
+                <button aria-label="Keluar demo" onClick={() => leave(false)}>
+                  <LogOut />
+                  <span>Keluar demo</span>
+                </button>
+              )}
+            </div>
+          }
+        />
       )}
-      <main tabIndex={-1} className="main" key={loc.key}>
+      <main
+        ref={main}
+        tabIndex={-1}
+        className={'main' + (tabs.includes(path) ? ' swipes' : '')}
+        key={loc.key}
+      >
+        <div ref={pull} className="pull" aria-hidden="true">
+          <RefreshCw size={20} />
+        </div>
         {busy && (
           <div className="status" role="status">
             {busy}
@@ -458,7 +594,10 @@ export default function App() {
   const [source, setSource] = useState<Source>(),
     [message, setMessage] = useState(''),
     [online, setOnline] = useState(navigator.onLine)
-  const [restoring, restore] = useState(sessionStorage.getItem('mode') === 'demo')
+  const [restoring, restore] = useState(androidApp || sessionStorage.getItem('mode') === 'demo')
+  const [initial, setInitial] = useState<Connection>(),
+    [switching, setSwitching] = useState(false)
+  const sourceRef = useRef<Source>(undefined)
   const toast = useRef(0),
     epoch = useRef(0)
   const {
@@ -471,9 +610,13 @@ export default function App() {
     toast.current = window.setTimeout(() => setMessage(''), 3500)
   }, [])
   const leave = useCallback(
-    (erase: boolean, expired = false) => {
+    (erase: boolean, reason?: 'expired' | 'switch') => {
       epoch.current++
-      if (expired) sessionStorage.setItem('mode', 'locked')
+      if (androidApp && source && isDrive(source) && (erase || reason === 'switch')) void forgetAndroid()
+      if (androidApp && source && isDrive(source)) localStorage.removeItem('account')
+      setInitial(undefined)
+      setSwitching(reason === 'switch')
+      if (reason === 'expired') sessionStorage.setItem('mode', 'locked')
       else sessionStorage.removeItem('mode')
       if (source) void source.close(erase).catch(() => notify('Tutup tab lain lalu coba hapus data lagi.'))
       setSource(undefined)
@@ -483,6 +626,18 @@ export default function App() {
     },
     [source, nav, notify],
   )
+  const connect = (s: Source) => {
+    sessionStorage.setItem('mode', 'locked')
+    if (androidApp)
+      localStorage.setItem(
+        'account',
+        JSON.stringify({ permissionId: s.scope.accountKey.replace('google:', ''), emailAddress: s.name }),
+      )
+    setSwitching(false)
+    sourceRef.current = s
+    setSource(s)
+    if (location.pathname === '/mulai') nav('/', { replace: true })
+  }
   const start = useCallback(
     async (resume = false) => {
       const now = ++epoch.current
@@ -502,15 +657,47 @@ export default function App() {
     [nav, notify],
   )
   const first = useRef(start)
+  // Aplikasi Android menyambung sendiri ke akun terakhir saat dibuka.
+  const auto = useRef(async () => {
+    const now = epoch.current
+    const cached = remembered()
+    if (cached) {
+      try {
+        // Arsip terakhir tampil dulu, akun diverifikasi di latar.
+        connect(await drive(null, undefined, undefined, cached))
+        restore(false)
+        void check(sourceRef)
+        return
+      } catch {
+        localStorage.removeItem('account')
+      }
+    }
+    try {
+      const result = await connectAndroid('silent')
+      if (result.status === 'ok') {
+        const next = await drive(null)
+        if (now === epoch.current) {
+          connect(next)
+          return
+        }
+        await next.close(false)
+      } else setInitial(result)
+    } catch {
+      setInitial({ status: 'network' })
+    } finally {
+      restore(false)
+    }
+  })
   useEffect(() => {
     document.title = appName
     if (sessionStorage.getItem('mode') === 'demo') void first.current(true)
+    else if (androidApp) void auto.current()
   }, [])
   useEffect(() => {
     const status = () => setOnline(navigator.onLine),
       blocked = () => notify('Tutup tab lain agar penyimpanan dapat diperbarui.')
     const expire = () => {
-      if (source && isDrive(source)) leave(false, true)
+      if (source && isDrive(source)) leave(false, 'expired')
     }
     const bc = 'BroadcastChannel' in window ? new BroadcastChannel('rafeeds-session') : null
     if (bc) bc.onmessage = expire
@@ -537,12 +724,6 @@ export default function App() {
       window.removeEventListener('pageshow', pageshow)
     }
   }, [source, leave, notify])
-  const connect = (s: Source) => {
-    sessionStorage.setItem('mode', 'locked')
-    setSource(s)
-    const hasRoots = 'roots' in s && Array.isArray((s as { roots?: string[] }).roots) && (s as { roots: string[] }).roots.length > 0
-    nav(hasRoots ? '/' : '/pengaturan/sumber', { replace: true })
-  }
   return (
     <Suspense fallback={<div className="empty">Memuat…</div>}>
       {!online && !androidDemo && (
@@ -552,7 +733,11 @@ export default function App() {
       )}
       {loc.pathname === '/privasi' ? (
         <Privacy />
-      ) : restoring ? null : source ? (
+      ) : restoring ? (
+        androidApp ? (
+          <div className="empty">Menyambungkan ke Drive…</div>
+        ) : null
+      ) : source ? (
         <Session source={source} leave={leave} notify={notify}>
           {loc.pathname === '/mulai' ? <Navigate replace to="/" /> : <Shell key={loc.key} />}
         </Session>
@@ -562,7 +747,9 @@ export default function App() {
         <Welcome
           start={() => start()}
           connect={connect}
-          expired={sessionStorage.getItem('mode') === 'locked'}
+          expired={!switching && sessionStorage.getItem('mode') === 'locked'}
+          initial={initial}
+          switching={switching}
         />
       )}
       {update && (

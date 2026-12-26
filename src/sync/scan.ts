@@ -24,9 +24,7 @@ export interface Reader {
     parent?: string,
     page?: string,
   ) => Promise<{ files: FileRow[]; nextPageToken?: string; incompleteSearch?: boolean }>
-  changes: (
-    cursor: string,
-  ) => Promise<{
+  changes: (cursor: string) => Promise<{
     changes: { fileId: string; removed?: boolean; file?: FileRow }[]
     nextPageToken?: string
     newStartPageToken?: string
@@ -63,7 +61,9 @@ export async function scan(
   const resume = (await db.get('sync', 'pending')) as Checkpoint | undefined
   const selected = new Set(roots)
   async function delta(cursor: string, rows: Map<string, NodeRow>) {
-    let dirty = false
+    let dirty = false,
+      structural = false
+    const patch = new Map<string, FileRow | null>()
     const seen = new Set<string>()
     while (!seen.has(cursor)) {
       signal.throwIfAborted()
@@ -85,14 +85,51 @@ export async function scan(
           previous ||
           selected.has(c.fileId) ||
           file?.parents?.some((id) => rows.get(id)?.mimeType === folder)
-        )
+        ) {
           dirty = true
+          patch.set(c.fileId, c.removed || !file ? null : file)
+          // Folder yang berubah bisa memindahkan banyak file sekaligus, jadi pohonnya dibaca ulang.
+          if (selected.has(c.fileId) || [previous?.mimeType, file?.mimeType].includes(folder))
+            structural = true
+        }
       }
       if (response.nextPageToken) cursor = response.nextPageToken
-      else if (response.newStartPageToken) return { dirty, cursor: response.newStartPageToken }
+      else if (response.newStartPageToken)
+        return { dirty, structural, patch, cursor: response.newStartPageToken }
       else break
     }
     throw Error('Penanda perubahan tidak valid. Bangun ulang indeks.')
+  }
+  /** Memperbarui file yang berubah saja. Undefined berarti hasilnya tidak pasti dan perlu pemindaian penuh. */
+  async function apply(patch: Map<string, FileRow | null>, rows: Map<string, NodeRow>, complete: object) {
+    for (const [id, file] of patch) {
+      const parents = (file?.parents ?? []).map((p) => rows.get(p)).filter((p) => p?.mimeType === folder)
+      if (!file || file.id !== id || !allowed(file) || !parents.length) {
+        rows.delete(id)
+        continue
+      }
+      if (!readable(file)) return
+      const node: NodeRow = { ...file, roots: [...new Set(parents.flatMap((p) => p!.roots))].sort() }
+      if (isSidecar(file.name))
+        try {
+          node.metadata = parseMetadata(await api.metadata(file))
+        } catch (e) {
+          if (e instanceof ApiError && e.status === 401) throw e
+          return
+        }
+      rows.set(id, node)
+    }
+    signal.throwIfAborted()
+    const tx = db.transaction(['sync', 'nodes'], 'readwrite')
+    for (const id of patch.keys()) {
+      const node = rows.get(id)
+      if (node) void tx.objectStore('nodes').put(node, id)
+      else void tx.objectStore('nodes').delete(id)
+    }
+    void tx.objectStore('sync').put(complete, 'complete')
+    void tx.objectStore('sync').delete('built')
+    await tx.done
+    return { nodes: [...rows.values()], limited: false, unchanged: false }
   }
   if (!rebuild && !resume && saved?.fingerprint === fingerprint && !saved.limited) {
     const current = new Map(((await db.getAll('nodes')) as NodeRow[]).map((n) => [n.id, n]))
@@ -102,6 +139,10 @@ export async function scan(
         signal.throwIfAborted()
         await db.put('sync', { ...saved, cursor: change.cursor }, 'complete')
         return { nodes: [...current.values()], limited: false, unchanged: true }
+      }
+      if (!change.structural && current.size) {
+        const done = await apply(change.patch, current, { ...saved, cursor: change.cursor })
+        if (done) return done
       }
     } catch (e) {
       if (!(e instanceof ApiError && [400, 410].includes(e.status))) throw e
@@ -207,6 +248,7 @@ export async function scan(
     for (const n of rows.values()) void nodes.put(n, n.id)
     void sync.put({ fingerprint, cursor: change.cursor, limited: state.limited }, 'complete')
     void sync.delete('pending')
+    void sync.delete('built')
     void sync.delete(IDBKeyRange.bound(prefix, prefix + '\uffff'))
     await tx.done
     return { nodes: [...rows.values()], limited: state.limited, unchanged: false }

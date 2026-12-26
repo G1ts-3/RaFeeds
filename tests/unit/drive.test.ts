@@ -118,3 +118,112 @@ it('S01 S03 V02 · sakelar akun, sumber, byte, dan cache simulasi', async () => 
     if (!a.signal.aborted) await a.close(true)
   }
 })
+
+it('D01 V02 · Android memakai proxy lokal, sumber otomatis dan video dialirkan', async () => {
+  vi.stubGlobal('window', new EventTarget())
+  vi.stubGlobal('location', { origin: 'https://app.test' })
+  let folders: string[] = []
+  const clip = {
+    id: 'big',
+    name: 'sr_live_kota_sabtu_12-12-2026.mp4',
+    version: '5',
+    mimeType: 'video/mp4',
+    parents: ['rk1'],
+    capabilities: { canDownload: true },
+    size: '3000000000',
+  }
+  vi.stubGlobal('fetch', async (url: URL, init: RequestInit) => {
+    expect(url.origin).toBe('https://app.test')
+    expect(new Headers(init.headers).has('Authorization')).toBe(false)
+    const key = url.pathname.split('/').pop()!
+    if (key === 'about') return Response.json({ user: { permissionId: 'sim_android' } })
+    if (key === 'startPageToken') return Response.json({ startPageToken: 'start' })
+    if (key === 'changes') return Response.json({ newStartPageToken: 'next', changes: [] })
+    if (key === 'files')
+      return Response.json({
+        files: url.searchParams.get('q')?.includes("name='RaKeepsake'")
+          ? folders.map((id) => ({ id, name: 'RaKeepsake', mimeType: folder }))
+          : [clip],
+      })
+    if (key === 'big') return Response.json(clip)
+    return Response.json({ id: key, name: 'RaKeepsake', mimeType: folder })
+  })
+  const s = await drive(null)
+  try {
+    expect(await s.sync(() => {})).toEqual({ added: 0, missing: true })
+    folders = ['rk1']
+    expect((await s.sync(() => {})).added).toBe(1)
+    expect(s.roots).toEqual(['rk1'])
+    const [post] = (await page(s.db)).items
+    const lease = await s.open(post.assets[0], new AbortController().signal)
+    expect(lease.src).toBe('/media/big?v=5&size=3000000000&type=video%2Fmp4')
+    await s.close(false)
+    const again = await drive(null, undefined, undefined, { permissionId: 'sim_android' })
+    expect(await again.db.count('posts')).toBe(1)
+    expect((await again.open(post.assets[0], new AbortController().signal, true, 480)).src).toBe(
+      '/thumb/big?v=5&w=480',
+    )
+    expect(await again.verify()).toBe(true)
+    await again.close(true)
+  } finally {
+    if (!s.signal.aborted) await s.close(true)
+  }
+})
+
+it('D04 · satu file baru atau terhapus tidak memindai ulang arsip, susunan yang terputus dipulihkan', async () => {
+  vi.stubGlobal('window', new EventTarget())
+  vi.stubGlobal('location', { origin: 'https://app.test' })
+  const file = (id: string, who: string) => ({
+    id,
+    name: 'ig_post_' + who + '_sabtu_12-12-2026.jpg',
+    version: '5',
+    mimeType: 'image/jpeg',
+    parents: ['rk'],
+    capabilities: { canDownload: true },
+    size: '8',
+  })
+  const root = { id: 'rk', name: 'RaKeepsake', mimeType: folder }
+  let lists = 0,
+    changes: object[] = []
+  vi.stubGlobal('fetch', async (url: URL) => {
+    const key = url.pathname.split('/').pop()!
+    if (key === 'about') return Response.json({ user: { permissionId: 'sim_delta' } })
+    if (key === 'startPageToken') return Response.json({ startPageToken: 'start' })
+    if (key === 'changes') return Response.json({ newStartPageToken: 'next', changes })
+    if (key === 'files' && url.searchParams.get('q')?.includes("name='RaKeepsake'"))
+      return Response.json({ files: [root] })
+    if (key === 'files') {
+      lists++
+      return Response.json({ files: [file('a', 'kota'), file('b', 'senja')] })
+    }
+    return Response.json(root)
+  })
+  const s = await drive(null)
+  try {
+    const names = async () => (await page(s.db)).items.map((p) => p.channel.handle).sort()
+    expect((await s.sync(() => {})).added).toBe(2)
+    expect(lists).toBe(1)
+    const kept = (await page(s.db)).items.find((p) => p.channel.handle === 'senja')!.id
+    changes = [
+      { fileId: 'c', file: file('c', 'laut') },
+      { fileId: 'a', removed: true },
+    ]
+    expect((await s.sync(() => {})).added).toBe(1)
+    expect(await names()).toEqual(['laut', 'senja'])
+    expect((await page(s.db)).items.some((p) => p.id === kept)).toBe(true)
+    expect((await page(s.db, { q: 'kota' })).items).toEqual([])
+    expect(await s.db.count('search')).toBe(2)
+    expect(lists).toBe(1)
+    changes = []
+    await s.close(false)
+    // Tertutup setelah pemindaian, sebelum postingan tersusun.
+    const again = await drive(null, undefined, undefined, { permissionId: 'sim_delta' })
+    await again.db.clear('posts')
+    await again.db.delete('sync', 'built')
+    expect((await again.sync(() => {})).added).toBe(2)
+    expect(lists).toBe(1)
+    await again.close(true)
+  } finally {
+    if (!s.signal.aborted) await s.close(true)
+  }
+})

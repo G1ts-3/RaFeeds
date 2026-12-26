@@ -14,6 +14,12 @@ async function videoSupport(p: Page) {
   })
 }
 const demo = async (p: Page) => {
+  // Urutan acak dibuat tetap kronologis supaya postingan pertama selalu A.
+  await p.addInitScript(() => {
+    // Tetap unik, karena React Router memakainya untuk kunci halaman.
+    let n = 0
+    Math.random = () => 0.999 + ++n / 1e9
+  })
   await p.goto('/')
   await p.getByRole('button', { name: 'Coba demo' }).click()
   await expect(p.locator('[data-post=A]')).toBeVisible()
@@ -30,8 +36,8 @@ test('F01 F02 F05 · album, kembali, simpan dan favorit', async ({ page: p }) =>
   await demo(p)
   const first = p.locator('[data-post=A]')
   await expect(p.locator('article')).toHaveCount(6)
-  await button(p, 'Slide berikutnya').click()
-  await button(p, 'Slide berikutnya').click()
+  await button(p, 'Slide berikutnya').press('Enter')
+  await button(p, 'Slide berikutnya').press('Enter')
   await expect(first).toContainText('3/4')
   await first.getByRole('button', { name: 'Simpan' }).click()
   await p.locator('[data-post=B]').getByRole('button', { name: 'Favorit' }).click()
@@ -91,7 +97,6 @@ test('F07 · live, seek, lanjut, riwayat', async ({ page: p }) => {
     'Browser pengujian menolak MP4 lokal, periksa V03.',
   )
   await p.locator('[data-post=G] .mediaBtn').click()
-  await button(p, 'Putar').click()
   const v = p.locator('video')
   await expect.poll(() => v.evaluate((el: HTMLVideoElement) => el.duration)).toBe(48)
   await v.evaluate((el: HTMLVideoElement) => {
@@ -101,8 +106,7 @@ test('F07 · live, seek, lanjut, riwayat', async ({ page: p }) => {
   await expect.poll(() => v.evaluate((el: HTMLVideoElement) => el.currentTime)).toBeCloseTo(12, 0)
   await button(p, 'Kembali').click()
   await tab(p, 'Koleksi')
-  await p.locator('.continue a').first().click()
-  await button(p, 'Lanjut 00:12').click()
+  await p.locator('main .continue a').first().click()
   await expect.poll(() => v.evaluate((el: HTMLVideoElement) => el.currentTime)).toBeGreaterThanOrEqual(12)
   await button(p, 'Kembali').click()
   await button(p, 'Riwayat').click()
@@ -124,9 +128,13 @@ test('F08 V01 V04 · video, keyboard, hemat data, tema', async ({ page: p }) => 
   await expect
     .poll(() => p.locator('video').evaluate((el: HTMLVideoElement) => el.currentTime))
     .toBeGreaterThan(0)
+  // Urutan diacak, jadi pembandingnya adalah klip pertama yang tampil.
+  const copy = p.locator('.panel.on .copy')
+  const opening = await copy.innerText()
   for (let i = 0; i < 30; i++) {
     await p.keyboard.press(i % 2 ? 'ArrowUp' : 'ArrowDown')
-    await expect(p.locator('.copy')).toContainText(i % 2 ? 'Lampu mulai menyala.' : 'Menjelang malam.')
+    if (i % 2) await expect(copy).toHaveText(opening, { useInnerText: true })
+    else await expect(copy).not.toHaveText(opening, { useInnerText: true })
     await expect(p.locator('video')).toHaveCount(1)
   }
   await p.keyboard.press('Escape')
@@ -185,6 +193,53 @@ test('P03 · enam ukuran, dua tema, tanpa overflow', async ({ page: p }, info) =
     await p.waitForTimeout(120)
     expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
     await p.screenshot({ path: info.outputPath('feed-' + width + '.png') })
-    await expect(p.locator('[data-post=A] .picture img')).toBeInViewport()
+    await expect(p.locator('[data-post=A] .picture img').first()).toBeInViewport()
   }
+})
+test('F09 · ketuk memperbesar, video fokus berputar, acak, urut, foto profil', async ({ page: p }) => {
+  await demo(p)
+  const y = await position(p)
+  await p.locator('[data-post=A] .mediaBtn').first().click()
+  const box = p.getByRole('dialog', { name: 'Media layar penuh' })
+  await expect(box).toContainText('1/4')
+  await p.keyboard.press('ArrowRight')
+  await expect(box).toContainText('2/4')
+  await p.goBack()
+  await expect(box).toHaveCount(0)
+  await expect(p.locator('[data-post=A] .badge')).toHaveText('2/4')
+  expect(await position(p)).toBe(y)
+  if (await videoSupport(p)) {
+    const card = p.locator('article:has(.playBadge)').first()
+    await card.locator('.frame').evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    await expect(p.locator('video.inline')).toHaveCount(1)
+    await expect
+      .poll(() => p.locator('video.inline').evaluate((v: HTMLVideoElement) => (v.muted ? v.currentTime : 0)))
+      .toBeGreaterThan(0)
+    await p.evaluate(() => scrollTo(0, 0))
+  }
+  await tab(p, 'Jelajah')
+  const list = () => p.locator('.tile').evaluateAll((t) => t.map((a) => a.getAttribute('href')))
+  await button(p, 'Terbaru').click()
+  await expect(button(p, 'Terbaru')).toHaveAttribute('aria-pressed', 'true')
+  await p.waitForTimeout(300)
+  const newest = await list()
+  await button(p, 'Terlama').click()
+  await expect.poll(async () => (await list())[0]).not.toBe(newest[0])
+  await button(p, 'Acak').click()
+  await p.evaluate(() => {
+    let n = 7
+    Math.random = () => (n = (n * 16807) % 2147483647) / 2147483647
+  })
+  await p.waitForTimeout(300)
+  const before = await list()
+  await button(p, 'Muat ulang').click()
+  await expect.poll(async () => (await list()).join()).not.toBe(before.join())
+  await tab(p, 'Beranda')
+  await p.locator('[data-post=A] .author').click()
+  await button(p, 'Ganti foto profil').click()
+  await p.locator('input[type=file]').setInputFiles('public/demo/demo_ig_1.webp')
+  const face = p.locator('.face img')
+  await expect(face).toHaveAttribute('src', /^data:image/)
+  const size = await face.boundingBox()
+  expect(size!.width).toBe(size!.height)
 })

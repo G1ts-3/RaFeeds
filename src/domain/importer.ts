@@ -244,7 +244,12 @@ export function assemble(nodes: NodeRow[], routes: RouteMap = new Map()) {
   const explicitAvatars = new Map<string, Asset>()
   const groupedLegacy = new Map<
     string,
-    { f: FileRow & { roots: string[] }; data: NonNullable<ReturnType<typeof legacy>>; kind: Kind; saved: string }[]
+    {
+      f: FileRow & { roots: string[] }
+      data: NonNullable<ReturnType<typeof legacy>>
+      kind: Kind
+      saved: string
+    }[]
   >()
 
   function savedAt(f: FileRow, data: NonNullable<ReturnType<typeof legacy>>) {
@@ -372,8 +377,12 @@ export function assemble(nodes: NodeRow[], routes: RouteMap = new Map()) {
       if (preferred) break
     }
   }
+  // Kanal tanpa foto memakai cuplikan video terbarunya.
+  const footage = new Map<string, Asset>()
+  for (const p of [...posts].sort((a, b) => a.saved.localeCompare(b.saved)))
+    for (const a of p.assets) if (a.mime.startsWith('video/')) footage.set(p.channel.id, a)
   for (const p of posts) {
-    const chosen = bestAvatar.get(p.channel.id)?.asset
+    const chosen = bestAvatar.get(p.channel.id)?.asset ?? footage.get(p.channel.id)
     if (chosen) p.channel.avatarAsset = chosen
   }
   return { posts, review: [...review], aliases, routes }

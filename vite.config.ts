@@ -14,7 +14,7 @@ export default defineConfig(({ mode }) => {
       react(),
       tailwindcss(),
       VitePWA({
-        disable: mode === 'android-demo',
+        disable: mode.startsWith('android'),
         strategies: 'injectManifest',
         srcDir: 'src/pwa',
         filename: 'sw.ts',

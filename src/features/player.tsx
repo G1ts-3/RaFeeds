@@ -1,34 +1,27 @@
-import { useEffect, useRef, useState, useCallback, type TouchEvent } from 'react'
-import { Link, useLocation } from 'react-router'
-import {
-  ChevronUp,
-  ChevronDown,
-  ArrowLeft,
-  Play,
-  Pause,
-  Volume2,
-  VolumeX,
-  Minimize,
-  Maximize,
-  X,
-  ChevronLeft,
-  ChevronRight,
-} from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, useCallback, type ReactNode, type TouchEvent } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router'
+import { ArrowLeft, Play, Pause, Volume2, VolumeX, Minimize, Maximize, X } from 'lucide-react'
 import { dateLabel, day, fmt, platforms, resume, video, type Post } from '../domain/model'
 import { usePost, useSession, useBack, useRows, useRemember } from '../app/session'
 import { Avatar, Empty, Header, Dialog } from '../ui/common'
 import { Picture, useMedia, MediaError } from '../ui/media'
 import { Actions, Author } from './feed'
-function useSeen(p: Post) {
+import { nextQueue, prepare, shuffle } from './queue'
+import { setMuted, useMuted } from '../ui/focus'
+import { reduced as calm, sideDrag, Track } from '../ui/swipe'
+function useSeen(p: Post, active = true) {
   const { mark } = useSession()
-  useEffect(() => mark(p.id, { seen: Date.now() }), [mark, p.id])
+  useEffect(() => {
+    if (active) mark(p.id, { seen: Date.now() })
+  }, [mark, p.id, active])
 }
-function Live({ p }: { p: Post }) {
-  const { marks, mark } = useSession(),
+function Live({ p, from }: { p: Post; from?: number }) {
+  const { marks, mark, prefs } = useSession(),
     ref = useRef<HTMLVideoElement>(null),
     a = p.assets[Math.min(marks[p.id]?.slide ?? 0, p.assets.length - 1)]
-  const [start, setStart] = useState(false),
-    [at] = useState(() => resume(p, marks[p.id]))
+  // Membuka halaman ini sudah berarti ingin menonton, kecuali mode hemat data.
+  const [start, setStart] = useState(!prefs.saver),
+    [at] = useState(() => from ?? resume(p, marks[p.id]))
   const { src, error } = useMedia(a, start)
   const [failed, setFailed] = useState('')
   useSeen(p)
@@ -72,7 +65,7 @@ function Live({ p }: { p: Post }) {
       el.removeEventListener('ended', save)
     }
   }, [a, p.id, mark, src])
-  const [offset, setOffset] = useState(0)
+  const [offset, setOffset] = useState(prefs.saver ? 0 : at)
   function play(time: number) {
     setOffset(time)
     setStart(true)
@@ -124,6 +117,17 @@ function Live({ p }: { p: Post }) {
         <Author p={p} />
         <h2>{p.caption}</h2>
         {a.duration && <small>{fmt(a.duration)}</small>}
+        {start && at > 0 && (
+          <button
+            className="action"
+            onClick={() => {
+              if (ref.current) ref.current.currentTime = 0
+              setOffset(0)
+            }}
+          >
+            Dari awal
+          </button>
+        )}
         <Actions p={p} />
       </div>
     </div>
@@ -131,10 +135,12 @@ function Live({ p }: { p: Post }) {
 }
 function Slide({
   p,
+  active,
+  filled,
+  from = 0,
   story,
   next,
   prev,
-  hasNext,
   hasPrev,
   muted,
   setMuted,
@@ -142,10 +148,12 @@ function Slide({
   count,
 }: {
   p: Post
+  active: boolean
+  filled: () => void
+  from?: number
   story: boolean
   next: () => void
   prev: () => void
-  hasNext: boolean
   hasPrev: boolean
   muted: boolean
   setMuted: (v: boolean) => void
@@ -156,7 +164,7 @@ function Slide({
     a = p.assets[0],
     isVideo = video(a),
     back = useBack()
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
+  const reduced = calm()
   const [requested, request] = useState(!prefs.saver && !reduced),
     [paused, pause] = useState(!requested)
   const [held, hold] = useState(false),
@@ -167,15 +175,38 @@ function Slide({
     [duration, setDuration] = useState(a.duration || 6)
   const [failed, fail] = useState(''),
     [buffer, buffering] = useState(false)
-  const { src, error } = useMedia(isVideo ? a : undefined, requested)
+  const [visible, reveal] = useState(false)
+  const { src, error } = useMedia(isVideo ? a : undefined, requested && active)
   const el = useRef<HTMLVideoElement>(null),
     start = useRef([0, 0, 0]),
-    playing = !paused && !held && !hidden && !caption
+    playing = active && !paused && !held && !hidden && !caption
   const toggle = () => {
     request(true)
     pause(!paused)
   }
-  useSeen(p)
+  useSeen(p, active)
+  // Slide yang ditinggalkan kembali ke awal, siap dibuka lagi.
+  useEffect(() => {
+    if (active) return
+    reveal(false)
+    seek(0)
+    fail('')
+    buffering(false)
+    expand(false)
+    pause(prefs.saver || reduced)
+  }, [active, prefs.saver, reduced])
+  // Video berikutnya disiapkan setelah yang sekarang cukup terisi, supaya tidak berebut jaringan.
+  const told = useRef(false)
+  useEffect(() => {
+    if (!active) told.current = false
+    else if (!isVideo) filled()
+  }, [active, isVideo, filled])
+  function progress(v: HTMLVideoElement) {
+    const end = v.buffered.length ? v.buffered.end(v.buffered.length - 1) : 0
+    if (told.current || !v.duration || end < Math.min(v.duration - 0.5, v.currentTime + 10)) return
+    told.current = true
+    filled()
+  }
   useEffect(() => {
     const change = () => hide(document.hidden)
     document.addEventListener('visibilitychange', change)
@@ -207,14 +238,20 @@ function Slide({
     return () => clearInterval(t)
   }, [playing, story, isVideo, reduced])
   useEffect(() => {
-    if (!isVideo && time >= 6 && !reduced) next()
-  }, [isVideo, time, next, reduced])
+    if (active && !isVideo && time >= 6 && !reduced) next()
+  }, [active, isVideo, time, next, reduced])
   useEffect(() => {
     function key(e: KeyboardEvent) {
-      if (caption || e.target instanceof HTMLInputElement || document.querySelector('dialog[open]')) return
+      if (
+        !active ||
+        caption ||
+        e.target instanceof HTMLInputElement ||
+        document.querySelector('dialog[open]')
+      )
+        return
       if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
         e.preventDefault()
-        if (hasNext || story) next()
+        next()
       }
       if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
         e.preventDefault()
@@ -228,41 +265,34 @@ function Slide({
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [caption, hasNext, hasPrev, next, prev, story])
+  }, [active, caption, hasPrev, next, prev])
   function finish(e: TouchEvent) {
     hold(false)
     const [x, y, stamp] = start.current
     const dx = e.changedTouches[0].clientX - x,
       dy = e.changedTouches[0].clientY - y
-    if (!story && Math.abs(dy) > 48 && Math.abs(dy) > Math.abs(dx)) {
-      if (dy < 0 && hasNext) next()
-      else if (dy > 0 && hasPrev) prev()
-      return
-    }
     start.current[2] = Date.now()
-    if (Date.now() - stamp < 320) {
+    // Geseran ditangani Deck. Di sini hanya ketukan.
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < 10 && Date.now() - stamp < 320) {
       if (!story) toggle()
       else if (x < innerWidth / 2 && hasPrev) prev()
       else next()
     }
   }
   const label = paused ? 'Putar' : 'Jeda'
+  const fitted = contain || Number(a.width) > Number(a.height)
   return (
-    <div
-      className={'viewer ' + (story ? 'story' : '')}
-      onWheel={(e) => {
-        if (Math.abs(e.deltaY) > 40 && !story) {
-          if (e.deltaY > 0 && hasNext) next()
-          if (e.deltaY < 0 && hasPrev) prev()
-        }
-      }}
-    >
-      <div className="stage" style={{ aspectRatio: (a.width ?? 9) / (a.height ?? 16) }}>
+    <>
+      <div
+        className={'stage' + (fitted ? ' fitted' : '')}
+        style={{ aspectRatio: (a.width ?? 9) / (a.height ?? 16) }}
+      >
         {error || failed ? (
           <MediaError a={a} error={error || failed} />
         ) : (
           <>
-            {isVideo && src ? (
+            <Picture post={p} tile eager />
+            {active && isVideo && src && (
               <video
                 ref={el}
                 src={src}
@@ -270,9 +300,17 @@ function Slide({
                 playsInline
                 muted={muted}
                 loop={!story}
-                style={{ objectFit: contain || Number(a.width) > Number(a.height) ? 'contain' : 'cover' }}
-                onTimeUpdate={(e) => seek(e.currentTarget.currentTime)}
-                onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
+                className={visible ? 'shown' : ''}
+                onLoadedData={() => reveal(true)}
+                onTimeUpdate={(e) => {
+                  seek(e.currentTarget.currentTime)
+                  progress(e.currentTarget)
+                }}
+                onLoadedMetadata={(e) => {
+                  setDuration(e.currentTarget.duration)
+                  if (from && from < e.currentTarget.duration) e.currentTarget.currentTime = from
+                }}
+                onProgress={(e) => progress(e.currentTarget)}
                 onWaiting={() => buffering(true)}
                 onPlaying={() => buffering(false)}
                 onEnded={() => {
@@ -287,8 +325,6 @@ function Slide({
                   )
                 }
               />
-            ) : (
-              <Picture post={p} tile />
             )}
             <button
               className="touchPlane"
@@ -320,7 +356,7 @@ function Slide({
               onTouchEnd={finish}
               onTouchCancel={() => hold(false)}
             />
-            {(paused || buffer) && (
+            {active && (paused || buffer) && (
               <button className="playBadge" aria-label={label} onClick={toggle}>
                 {paused ? <Play fill="white" /> : '…'}
               </button>
@@ -405,86 +441,258 @@ function Slide({
           )}
         </div>
       </div>
-      <div className="stepper">
-        <button className="icon" disabled={!hasPrev} aria-label="Sebelumnya" onClick={prev}>
-          {story ? <ChevronLeft /> : <ChevronUp />}
-        </button>
-        <button className="icon" disabled={!hasNext && !story} aria-label="Berikutnya" onClick={next}>
-          {story ? <ChevronRight /> : <ChevronDown />}
-        </button>
-      </div>
       {caption && (
         <Dialog title={p.channel.name} close={() => expand(false)}>
           <p>{p.caption}</p>
         </Dialog>
       )}
+    </>
+  )
+}
+/** Tumpukan slide yang mengikuti jari. Hanya slide aktif dan tetangganya yang terpasang. */
+function Deck({
+  story,
+  count,
+  index,
+  select,
+  leave,
+  render,
+}: {
+  story: boolean
+  count: number
+  index: number
+  select: (i: number) => void
+  leave: () => void
+  render: (i: number, active: boolean) => ReactNode
+}) {
+  const nav = useNavigate(),
+    root = useRef<HTMLDivElement>(null),
+    track = useRef<HTMLDivElement>(null),
+    touch = useRef<Track | null>(null),
+    side = useRef<ReturnType<typeof sideDrag> | null>(null),
+    wheel = useRef(0)
+  const axis = story ? 'X' : 'Y'
+  const at = (extra = 0) => 'translate' + axis + '(calc(' + -index * 100 + '% + ' + extra + 'px))'
+  function end(e: TouchEvent) {
+    const t = touch.current
+    touch.current = null
+    if (!t?.axis) return
+    t.release(e.timeStamp)
+    if (side.current) {
+      side.current.end(t.dx, t.speed)
+      side.current = null
+      return
+    }
+    const d = story ? t.dx : t.dy,
+      size = story ? innerWidth : innerHeight,
+      to = index + (d < 0 ? 1 : -1)
+    track.current!.style.transition = ''
+    track.current!.style.transform = at()
+    if (t.axis !== axis.toLowerCase()) return
+    if (Math.abs(d) < size * 0.16 && !(Math.abs(t.speed) > 0.35 && t.speed * d > 0)) return
+    if (to >= 0 && to < count) select(to)
+    else if (story) leave()
+  }
+  return (
+    <div
+      ref={root}
+      className={'viewer ' + (story ? 'story' : '')}
+      onWheel={(e) => {
+        if (story || Math.abs(e.deltaY) < 30 || Date.now() - wheel.current < 450) return
+        const to = index + Math.sign(e.deltaY)
+        if (to < 0 || to >= count) return
+        wheel.current = Date.now()
+        select(to)
+      }}
+      onTouchStart={(e) => {
+        const target = e.target as HTMLElement
+        touch.current =
+          e.touches.length > 1 || target.closest('input, dialog')
+            ? null
+            : new Track(e.touches[0].clientX, e.touches[0].clientY)
+      }}
+      onTouchMove={(e) => {
+        const t = touch.current
+        if (!t) return
+        t.move(e.touches[0].clientX, e.touches[0].clientY, e.timeStamp)
+        if (!t.axis) return
+        if (!story && t.axis === 'x') {
+          side.current ??= sideDrag(root.current!, '/video', (to) => nav(to))
+          side.current.move(t.dx)
+          return
+        }
+        if (t.axis !== axis.toLowerCase()) return
+        const d = story ? t.dx : t.dy,
+          to = index + (d < 0 ? 1 : -1)
+        track.current!.style.transition = 'none'
+        track.current!.style.transform = at(to >= 0 && to < count ? d : d * 0.25)
+      }}
+      onTouchEnd={end}
+      onTouchCancel={end}
+    >
+      <div ref={track} className="track" style={{ transform: at() }}>
+        {[index - 1, index, index + 1]
+          .filter((i) => i >= 0 && i < count)
+          .map((i) => (
+            <div
+              key={i}
+              className={'panel' + (i === index ? ' on' : '')}
+              inert={i !== index}
+              style={{ [story ? 'left' : 'top']: i * 100 + '%' }}
+            >
+              {render(i, i === index)}
+            </div>
+          ))}
+      </div>
     </div>
   )
 }
-export default function Player({ kind, id }: { kind: string; id?: string }) {
-  const loc = useLocation(),
-    back = useBack(),
-    story = kind === 'story'
-  const [current, select] = useRemember<string | undefined>('clip', id || loc.state?.id)
-  const single = usePost(current),
-    [muted, setMuted] = useState(true)
-  const rows = useRows(
-    {
-      mode: story ? 'stories' : 'clips',
-      channels: story ? (single.post ? [single.post.channel.id] : []) : undefined,
-    },
-    72,
-  )
-  const queue = story
-    ? rows.items
-        .filter((p) => single.post && p.channel.id === single.post.channel.id && day(p) === day(single.post))
-        .reverse()
-    : rows.items
-  const index = current ? queue.findIndex((p) => p.id === current) : 0
-  const move = useCallback(
+function Panel({
+  id,
+  active,
+  skip,
+  children,
+}: {
+  id: string
+  active: boolean
+  skip: () => void
+  children: (p: Post) => ReactNode
+}) {
+  const { post, loading } = usePost(id)
+  // Berkas yang hilang setelah sinkronisasi dilewati.
+  useEffect(() => {
+    if (active && !loading && !post) skip()
+  }, [active, loading, post, skip])
+  return post ? children(post) : null
+}
+function Playlist({
+  ids,
+  story,
+  first = 0,
+  from = 0,
+  more,
+}: {
+  ids: string[]
+  story: boolean
+  first?: number
+  from?: number
+  more?: () => void
+}) {
+  const back = useBack(),
+    [index, setIndex] = useRemember('index', first),
+    muted = useMuted()
+  const select = useCallback(
     (i: number) => {
-      if (queue[i]) select(queue[i].id)
-      else if (story) back()
-      else if (i >= queue.length && rows.next) {
-        select(undefined)
-        rows.next()
-      } else if (i < 0 && rows.prev) {
-        select(undefined)
-        rows.prev()
+      if (i >= ids.length) {
+        if (story) back()
+        return
       }
+      if (i < 0) return
+      setIndex(i)
+      if (i >= ids.length - 3) more?.()
     },
-    [queue, select, story, back, rows],
+    [ids.length, story, back, setIndex, more],
   )
-  if (kind === 'live')
-    return single.post && single.post.assets.some(video) ? (
-      <Live p={single.post} />
-    ) : single.loading ? null : (
-      <Empty />
-    )
-  if (story && (single.loading || rows.loading)) return null
-  const p = queue[index] ?? single.post
-  if (!p || (story && p.kind !== 'story') || (!story && p.kind !== 'short'))
-    return rows.loading || single.loading ? null : (
-      <Empty>
-        Belum ada video atau Story di sini.
-        <button className="action" onClick={back}>
-          Kembali
-        </button>
-      </Empty>
-    )
+  const { source, prefs } = useSession()
+  const filled = useCallback(() => {
+    if (!prefs.saver) void prepare(source, ids.slice(index + 1, index + 3))
+  }, [source, prefs.saver, ids, index])
+  const next = useCallback(() => select(index + 1), [select, index]),
+    prev = useCallback(() => select(index - 1), [select, index])
   return (
-    <Slide
-      key={p.id}
-      p={p}
+    <Deck
       story={story}
-      muted={muted}
-      setMuted={setMuted}
-      next={() => move(index + 1)}
-      prev={() => move(index - 1)}
-      hasPrev={index > 0 || (!story && !!rows.prev)}
-      hasNext={index >= 0 && (index < queue.length - 1 || (!story && !!rows.next))}
+      count={ids.length}
       index={index}
-      count={queue.length}
+      select={select}
+      leave={back}
+      render={(i, active) => (
+        <Panel id={ids[i]} active={active} skip={next}>
+          {(p) => (
+            <Slide
+              p={p}
+              active={active}
+              filled={filled}
+              from={i === first ? from : 0}
+              story={story}
+              muted={muted}
+              setMuted={setMuted}
+              next={next}
+              prev={prev}
+              hasPrev={i > 0}
+              index={i}
+              count={ids.length}
+            />
+          )}
+        </Panel>
+      )}
     />
   )
+}
+const nothing = (back: () => void) => (
+  <Empty>
+    Belum ada video atau Story di sini.
+    <button className="action" onClick={back}>
+      Kembali
+    </button>
+  </Empty>
+)
+function Clips({ first, from }: { first?: string; from?: number }) {
+  const { source, version } = useSession(),
+    back = useBack()
+  // Tersimpan per kunjungan: kembali dari profil melanjutkan, membuka menu Video lagi mengacak ulang.
+  const [ids, setIds] = useRemember<string[] | undefined>('queue', undefined)
+  const empty = !ids?.length
+  const set = useRef(setIds)
+  set.current = setIds
+  useEffect(() => {
+    if (!empty) return
+    let live = true
+    nextQueue(source, true)
+      .then((order) => {
+        if (live)
+          set.current(first && order.includes(first) ? [first, ...order.filter((id) => id !== first)] : order)
+      })
+      .catch(() => live && set.current([]))
+    return () => {
+      live = false
+    }
+  }, [source, version, empty, first])
+  const more = useCallback(() => {
+    if (!ids || new Set(ids).size < 2) return
+    set.current([...ids, ...shuffle([...new Set(ids)], ids.at(-1))])
+  }, [ids])
+  useEffect(() => {
+    // Koleksi kecil langsung disambung agar geseran tidak cepat habis.
+    if (ids && ids.length > 1 && ids.length < 4) more()
+  }, [ids, more])
+  if (!ids) return null
+  return ids.length ? <Playlist ids={ids} story={false} more={more} from={from} /> : nothing(back)
+}
+function StoryPlayer({ id }: { id: string }) {
+  const back = useBack(),
+    single = usePost(id)
+  const rows = useRows({ mode: 'stories', channels: single.post ? [single.post.channel.id] : [] }, 72)
+  const ids = useMemo(
+    () =>
+      rows.items
+        .filter((p) => single.post && p.channel.id === single.post.channel.id && day(p) === day(single.post))
+        .reverse()
+        .map((p) => p.id),
+    [rows.items, single.post],
+  )
+  if (single.loading) return null
+  if (single.post?.kind !== 'story') return nothing(back)
+  if (!ids.includes(id)) return rows.loading ? null : <Playlist ids={[id]} story />
+  return <Playlist ids={ids} first={ids.indexOf(id)} story />
+}
+function LivePlayer({ id, from }: { id: string; from?: number }) {
+  const { post, loading } = usePost(id)
+  return post && post.assets.some(video) ? <Live p={post} from={from} /> : loading ? null : <Empty />
+}
+export default function Player({ kind, id = '' }: { kind: string; id?: string }) {
+  const loc = useLocation()
+  if (kind === 'live') return <LivePlayer id={id} from={loc.state?.time} />
+  if (kind === 'story') return <StoryPlayer id={id} />
+  return <Clips first={id || loc.state?.id} from={loc.state?.time} />
 }

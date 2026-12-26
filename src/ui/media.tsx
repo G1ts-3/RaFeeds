@@ -2,12 +2,14 @@ import { useEffect, useRef, useState, type RefObject } from 'react'
 import { ImageOff, Film, Play, ExternalLink } from 'lucide-react'
 import { useSession } from '../app/session'
 import type { Source } from '../data/db'
+import { faceKey, faceUrl } from '../data/faces'
 import { video, type Asset, type Channel, type Post } from '../domain/model'
 
 const avatarCache = new WeakMap<Source, Map<string, Promise<string>>>()
 
 async function makeAvatarThumb(source: Source, asset: Asset): Promise<string> {
-  const lease = await source.open(asset, source.signal, false)
+  const lease = await source.open(asset, source.signal, !!source.direct, 192)
+  if (source.direct) return lease.src
   try {
     if (typeof createImageBitmap === 'function') {
       const res = await fetch(lease.src)
@@ -46,13 +48,32 @@ async function makeAvatarThumb(source: Source, asset: Asset): Promise<string> {
   }
 }
 
+/** Foto pilihan pengguna dipotong persegi dan dikecilkan sebelum disimpan di perangkat. */
+export async function makeFace(file: File) {
+  const bmp = await createImageBitmap(file)
+  try {
+    const side = Math.min(bmp.width, bmp.height),
+      canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 256
+    canvas
+      .getContext('2d')!
+      .drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, 256, 256)
+    return canvas.toDataURL('image/webp', 0.85)
+  } finally {
+    bmp.close()
+  }
+}
 export function useAvatar(channel: Channel) {
-  const { source } = useSession()
-  const asset = channel.avatarAsset
+  const { source, prefs, faces } = useSession()
+  const version = faces[faceKey(channel)]
+  const face = prefs.faces?.[channel.id] ?? (version ? faceUrl(channel, version) : undefined)
+  const found = channel.avatarAsset
+  // Cuplikan video hanya tersedia lewat pratinjau Drive di aplikasi Android.
+  const asset = found && (source.direct || !video(found)) ? found : undefined
   const key = asset ? asset.id + ':' + asset.version : ''
   const [state, setState] = useState<{ key: string; src: string }>({ key: '', src: '' })
   useEffect(() => {
-    if (channel.avatar || !asset || source.signal.aborted) return
+    if (face || channel.avatar || !asset || source.signal.aborted) return
     let map = avatarCache.get(source)
     if (!map) {
       map = new Map()
@@ -73,19 +94,19 @@ export function useAvatar(channel: Channel) {
     return () => {
       active = false
     }
-  }, [source, channel.avatar, asset, key])
-  return channel.avatar || (state.key === key ? state.src : undefined)
+  }, [source, face, channel.avatar, asset, key])
+  return face || channel.avatar || (state.key === key ? state.src : undefined)
 }
-export function useMedia(asset: Asset | undefined, enabled = true, preview = false) {
+export function useMedia(asset: Asset | undefined, enabled = true, preview = false, width?: number) {
   const { source } = useSession()
   const [state, set] = useState<{ src?: string; error?: string; key?: string }>({})
-  const key = asset && JSON.stringify([asset.id, asset.version, preview])
+  const key = asset && JSON.stringify([asset.id, asset.version, preview, width])
   useEffect(() => {
     if (!asset || !enabled) return
     const controller = new AbortController()
     let release: (() => void) | undefined
     source
-      .open(asset, controller.signal, preview)
+      .open(asset, controller.signal, preview, width)
       .then((lease) => {
         if (controller.signal.aborted) {
           lease.dispose()
@@ -102,7 +123,7 @@ export function useMedia(asset: Asset | undefined, enabled = true, preview = fal
       controller.abort()
       release?.()
     }
-  }, [source, asset, enabled, preview, key])
+  }, [source, asset, enabled, preview, width, key])
   return state.key === key && enabled ? state : {}
 }
 export function useVisible(ref: RefObject<HTMLElement | null>, visible?: () => void) {
@@ -170,40 +191,62 @@ export function MediaError({ a, error }: { a: Asset; error: string }) {
     </div>
   )
 }
-export function Picture({ post, index = 0, tile = false }: { post: Post; index?: number; tile?: boolean }) {
+export function Picture({
+  post,
+  index = 0,
+  tile = false,
+  eager = false,
+  full = location.pathname.startsWith('/post/'),
+}: {
+  post: Post
+  index?: number
+  tile?: boolean
+  eager?: boolean
+  full?: boolean
+}) {
   const a = post.assets[index],
     clip = video(a)
+  const { prefs, source } = useSession(),
+    direct = !!source.direct
   const ref = useRef<HTMLSpanElement>(null),
+    [original, setOriginal] = useState(false),
+    [shown, show] = useState(false),
     [near, setNear] = useState(!!a.local),
     [broken, setBroken] = useState(false)
-  const { prefs } = useSession()
   const preview = clip || tile
-  const allowed =
-    !!a.local ||
-    (!(clip && !a.preview) && (!prefs.saver || !!a.preview || location.pathname.startsWith('/post/')))
+  const allowed = !!a.local || direct || (!(clip && !a.preview) && (!prefs.saver || !!a.preview || full))
   useEffect(() => {
-    if (a.local) return
-    const watch = new IntersectionObserver(([e]) => setNear(e.isIntersecting), { rootMargin: '180px' })
+    if (a.local || eager) return
+    const watch = new IntersectionObserver(([e]) => setNear((v) => (direct && v) || e.isIntersecting), {
+      rootMargin: direct ? '700px' : '180px',
+    })
     watch.observe(ref.current!)
     return () => watch.disconnect()
-  }, [a])
-  const { src, error } = useMedia(
+  }, [a, direct, eager])
+  const { src: found, error } = useMedia(
     a,
-    near && allowed,
-    preview || (!a.local && !location.pathname.startsWith('/post/')),
+    (near || eager) && allowed,
+    preview || (!a.local && !full),
+    direct ? (tile ? 480 : full ? 2048 : 800) : undefined,
   )
+  // Foto tanpa pratinjau di Drive dibuka dari file aslinya.
+  const src = original ? '/drive/v3/files/' + a.id + '?alt=media' : found
   const desc =
     (clip ? 'Video ' : 'Foto ') + (index + 1) + ' dari ' + post.assets.length + ', @' + post.channel.handle
   return (
     <span ref={ref} className="picture">
       {src && !broken ? (
         <img
-          className={tile ? 'cover' : ''}
+          className={(tile ? 'cover ' : '') + (direct ? (shown ? 'fade in' : 'fade') : '')}
+          onLoad={() => show(true)}
           alt={desc}
           src={src}
-          onError={() => setBroken(true)}
+          onError={() => {
+            if (direct && !clip && !original) setOriginal(true)
+            else setBroken(true)
+          }}
           decoding="async"
-          loading={tile ? 'lazy' : 'eager'}
+          loading={tile && !direct ? 'lazy' : 'eager'}
           fetchPriority={tile ? 'auto' : 'high'}
         />
       ) : (

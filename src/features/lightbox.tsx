@@ -1,0 +1,270 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { useNavigate } from 'react-router'
+import { X } from 'lucide-react'
+import { resume, video, type Asset, type Post } from '../domain/model'
+import { useSession } from '../app/session'
+import { MediaError, Picture, useMedia } from '../ui/media'
+import { refocus } from '../ui/focus'
+import { Actions, Author } from './feed'
+function Clip({ p, a, active, from }: { p: Post; a: Asset; active: boolean; from?: number }) {
+  const { marks, mark } = useSession(),
+    ref = useRef<HTMLVideoElement>(null),
+    { src, error } = useMedia(a, active),
+    [failed, fail] = useState(false),
+    [ready, show] = useState(false)
+  const [at] = useState(() => from ?? (a === p.assets[0] ? resume(p, marks[p.id]) : 0))
+  useEffect(() => {
+    const el = ref.current
+    if (!el || a !== p.assets[0]) return
+    const save = () => {
+      if (!el.currentTime || !Number.isFinite(el.duration)) return
+      const progress = {
+        id: a.id,
+        version: a.version,
+        time: el.ended ? 0 : el.currentTime,
+        duration: el.duration,
+        updated: Date.now(),
+      }
+      mark(p.id, { progress })
+    }
+    el.addEventListener('pause', save)
+    return () => {
+      save()
+      el.removeEventListener('pause', save)
+    }
+  }, [src, a, p, mark])
+  if (error || failed)
+    return <MediaError a={a} error={error || 'Format ini belum bisa diputar di perangkatmu.'} />
+  return (
+    <>
+      <Picture post={p} index={p.assets.indexOf(a)} tile eager />
+      {active && src && (
+        <video
+          ref={ref}
+          src={src}
+          className={ready ? 'shown' : ''}
+          controls
+          playsInline
+          autoPlay
+          onLoadedMetadata={(e) => {
+            if (at && at < e.currentTarget.duration) e.currentTarget.currentTime = at
+          }}
+          onLoadedData={() => show(true)}
+          onError={() => fail(true)}
+        />
+      )}
+    </>
+  )
+}
+/** Media layar penuh di atas halaman. Geser samping untuk slide lain, tarik ke bawah untuk menutup. */
+export function Lightbox({
+  p,
+  index,
+  from,
+  origin,
+  close,
+}: {
+  p: Post
+  index: number
+  from?: number
+  origin: string
+  close: (index: number) => void
+}) {
+  const nav = useNavigate(),
+    root = useRef<HTMLDivElement>(null),
+    strip = useRef<HTMLDivElement>(null),
+    [at, setAt] = useState(index),
+    now = useRef(index),
+    target = useRef<string>(undefined),
+    done = useRef(close)
+  done.current = close
+  now.current = at
+  const back = useCallback(() => window.history.back(), [])
+  useLayoutEffect(() => {
+    strip.current!.scrollLeft = index * strip.current!.clientWidth
+    root.current!.focus({ preventScroll: true })
+  }, [index])
+  // Tombol kembali HP menutup foto tanpa meninggalkan halaman di bawahnya.
+  useEffect(() => {
+    if (!window.history.state?.overlay)
+      window.history.pushState({ ...window.history.state, overlay: true }, '')
+    const pop = () => {
+      done.current(now.current)
+      if (target.current) nav(target.current)
+    }
+    window.addEventListener('popstate', pop)
+    refocus()
+    return () => {
+      window.removeEventListener('popstate', pop)
+      refocus()
+    }
+  }, [nav])
+  useEffect(() => {
+    const el = root.current!,
+      row = strip.current!
+    let scale = 1,
+      x = 0,
+      y = 0,
+      base = { scale: 1, x: 0, y: 0, dist: 0, cx: 0, cy: 0 },
+      axis = '',
+      dy = 0,
+      stamp = 0,
+      tap = 0,
+      image: HTMLElement | null = null
+    const dist = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY)
+    const apply = (smooth = false) => {
+      if (!image) return
+      const limitX = ((scale - 1) * innerWidth) / 2,
+        limitY = ((scale - 1) * innerHeight) / 2
+      x = Math.max(-limitX, Math.min(limitX, x))
+      y = Math.max(-limitY, Math.min(limitY, y))
+      image.style.transition = smooth ? 'transform 0.24s cubic-bezier(0.22, 1, 0.36, 1)' : 'none'
+      image.style.transform = scale > 1 ? `translate(${x}px, ${y}px) scale(${scale})` : ''
+      row.style.touchAction = row.style.overflowX = scale > 1 ? 'none' : ''
+      if (scale > 1) row.style.overflowX = 'hidden'
+    }
+    const anchor = (t: TouchList) => {
+      const two = t.length > 1
+      base = {
+        scale,
+        x,
+        y,
+        dist: two ? dist(t) : 0,
+        cx: two ? (t[0].clientX + t[1].clientX) / 2 : t[0].clientX,
+        cy: two ? (t[0].clientY + t[1].clientY) / 2 : t[0].clientY,
+      }
+    }
+    const start = (e: TouchEvent) => {
+      const hit = (e.target as HTMLElement).closest<HTMLElement>('.zoom')
+      if (scale === 1) image = hit
+      axis = (e.target as HTMLElement).closest('button, a') ? 'skip' : ''
+      dy = 0
+      stamp = e.timeStamp
+      anchor(e.touches)
+    }
+    const move = (e: TouchEvent) => {
+      if (axis === 'skip') return
+      const two = e.touches.length > 1
+      if (two !== base.dist > 0) anchor(e.touches)
+      if (image && (two || scale > 1)) {
+        e.preventDefault()
+        axis = 'zoom'
+        const cx = two ? (e.touches[0].clientX + e.touches[1].clientX) / 2 : e.touches[0].clientX,
+          cy = two ? (e.touches[0].clientY + e.touches[1].clientY) / 2 : e.touches[0].clientY
+        if (two) scale = Math.max(1, Math.min(5, (base.scale * dist(e.touches)) / base.dist))
+        x = base.x + cx - base.cx
+        y = base.y + cy - base.cy
+        apply()
+        return
+      }
+      if (two) return
+      const dx = e.touches[0].clientX - base.cx
+      dy = e.touches[0].clientY - base.cy
+      if (!axis && Math.max(Math.abs(dx), Math.abs(dy)) > 9) axis = Math.abs(dy) > Math.abs(dx) ? 'y' : 'x'
+      if (axis !== 'y') return
+      if (e.cancelable) e.preventDefault()
+      row.style.transition = 'none'
+      row.style.transform = `translateY(${dy}px) scale(${1 - Math.min(0.12, Math.abs(dy) / 3000)})`
+      el.style.setProperty('--veil', String(1 - Math.min(0.75, Math.abs(dy) / 480)))
+    }
+    const end = (e: TouchEvent) => {
+      if (e.touches.length) return anchor(e.touches)
+      if (axis === 'y') {
+        const fast = Math.abs(dy) / Math.max(1, e.timeStamp - stamp) > 0.6
+        if (Math.abs(dy) > 110 || (fast && Math.abs(dy) > 40)) return back()
+        row.style.transition = 'transform 0.24s cubic-bezier(0.22, 1, 0.36, 1)'
+        row.style.transform = ''
+        el.style.removeProperty('--veil')
+      } else if (axis === '' && image && e.timeStamp - stamp < 260) {
+        if (e.timeStamp - tap < 300) {
+          const t = e.changedTouches[0]
+          scale = scale > 1 ? 1 : 2.5
+          x = scale > 1 ? (innerWidth / 2 - t.clientX) * 1.5 : 0
+          y = scale > 1 ? (innerHeight / 2 - t.clientY) * 1.5 : 0
+          apply(true)
+          tap = 0
+        } else tap = e.timeStamp
+      } else if (axis === 'zoom' && scale < 1.05) {
+        scale = 1
+        apply(true)
+      }
+    }
+    el.addEventListener('touchstart', start, { passive: true })
+    el.addEventListener('touchmove', move, { passive: false })
+    el.addEventListener('touchend', end)
+    el.addEventListener('touchcancel', end)
+    return () => {
+      el.removeEventListener('touchstart', start)
+      el.removeEventListener('touchmove', move)
+      el.removeEventListener('touchend', end)
+      el.removeEventListener('touchcancel', end)
+    }
+  }, [back])
+  const go = (n: number) =>
+    strip.current?.scrollTo({ left: n * strip.current.clientWidth, behavior: 'smooth' })
+  return createPortal(
+    <div
+      ref={root}
+      className="lightbox"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Media layar penuh"
+      tabIndex={-1}
+      style={{ transformOrigin: origin }}
+      onKeyDown={(e) => {
+        e.stopPropagation()
+        if (e.key === 'Escape') back()
+        if (e.key === 'ArrowRight') go(at + 1)
+        if (e.key === 'ArrowLeft') go(at - 1)
+      }}
+    >
+      <div
+        ref={strip}
+        className="slides"
+        onScroll={(e) => {
+          const n = Math.round(e.currentTarget.scrollLeft / e.currentTarget.clientWidth)
+          if (n !== at && p.assets[n]) setAt(n)
+        }}
+      >
+        {p.assets.map((a, n) => (
+          <div className="slide" key={a.id} inert={n !== at}>
+            {Math.abs(n - at) > 1 ? null : video(a) ? (
+              <Clip p={p} a={a} active={n === at} from={n === index ? from : undefined} />
+            ) : (
+              <div className="zoom">
+                <Picture post={p} index={n} eager />
+                <Picture post={p} index={n} eager full />
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+      <div className="lightTop">
+        <button className="icon" aria-label="Tutup" onClick={back}>
+          <X />
+        </button>
+        {p.assets.length > 1 && (
+          <span>
+            {at + 1}/{p.assets.length}
+          </span>
+        )}
+      </div>
+      <div
+        className="lightBottom"
+        onClickCapture={(e) => {
+          const link = (e.target as HTMLElement).closest('a')
+          if (!link) return
+          e.preventDefault()
+          e.stopPropagation()
+          target.current = link.getAttribute('href') ?? undefined
+          back()
+        }}
+      >
+        <Author p={p} />
+        <Actions p={p} />
+      </div>
+    </div>,
+    document.body,
+  )
+}

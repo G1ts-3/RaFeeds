@@ -32,14 +32,24 @@ export interface Schema extends DBSchema {
   nodes: { key: string; value: unknown }
 }
 export type DB = IDBPDatabase<Schema>
-export type SyncResult = { added: number; limited?: boolean; review?: number }
+export type SyncResult = { added: number; limited?: boolean; review?: number; missing?: boolean }
 export interface Source {
   scope: Scope
   db: DB
   name: string
   signal: AbortSignal
   sync: (onProgress: (total: number) => void, rebuild?: boolean) => Promise<SyncResult>
-  open: (asset: Post['assets'][number], signal: AbortSignal, preview?: boolean) => Promise<Lease>
+  open: (
+    asset: Post['assets'][number],
+    signal: AbortSignal,
+    preview?: boolean,
+    width?: number,
+  ) => Promise<Lease>
+  /** Foto profil akun Google. */
+  photo?: string
+  /** Aplikasi Android: pratinjau dan video dilayani langsung, dengan cache di HP. */
+  direct?: boolean
+  prefetch?: (asset: Post['assets'][number], fresh: boolean) => void
   probe?: (asset: Post['assets'][number], signal: AbortSignal) => Promise<void>
   close: (erase: boolean) => Promise<void>
 }
@@ -126,12 +136,26 @@ export async function replacePosts(
   const p = tx.objectStore('posts'),
     c = tx.objectStore('channels')
   const search = tx.objectStore('search')
-  await Promise.all([p.clear(), c.clear(), search.clear()])
-  for (const row of posts) {
-    const rank = -Date.parse(row.saved)
-    void p.put({ ...row, rank })
-    void search.put({ id: row.id, rank, text: searchText(row) })
-  }
+  void tx.objectStore('sync').delete('built')
+  if (posts.length) {
+    // Hanya baris yang berbeda yang ditulis. Arsip besar tidak ditulis ulang untuk satu unggahan baru.
+    const old = new Map((await p.getAll()).map((row) => [row.id, row]))
+    for (const row of posts) {
+      const rank = -Date.parse(row.saved),
+        next = { ...row, rank },
+        prev = old.get(row.id)
+      old.delete(row.id)
+      if (prev && JSON.stringify(prev) === JSON.stringify(next)) continue
+      if (prev) void search.delete([prev.rank!, prev.id])
+      void p.put(next)
+      void search.put({ id: row.id, rank, text: searchText(row) })
+    }
+    for (const row of old.values()) {
+      void p.delete(row.id)
+      void search.delete([row.rank!, row.id])
+    }
+    void c.clear()
+  } else await Promise.all([p.clear(), c.clear(), search.clear()])
   for (const row of channelsFor(posts)) void c.put(row)
   for (const [old, id] of Object.entries(aliases)) {
     void tx.objectStore('sync').put(id, 'alias:' + old)
@@ -139,6 +163,25 @@ export async function replacePosts(
   }
   for (const [id, m] of Object.entries(migrated)) void tx.objectStore('marks').put(m, id)
   await tx.done
+}
+/** ID terbaru lebih dulu. Filter sederhana cukup membaca kunci indeks. */
+export async function matchingIds(db: DB, filter: Filter) {
+  const keys = Object.keys(filter).filter((k) => filter[k as keyof Filter])
+  if (!keys.length) return db.getAllKeysFromIndex('posts', 'recent')
+  if (keys.length === 1 && filter.mode === 'feed') {
+    const stories = new Set(
+      await db.getAllKeysFromIndex('posts', 'category', IDBKeyRange.bound(['story'], ['story', []])),
+    )
+    return (await db.getAllKeysFromIndex('posts', 'recent')).filter((id) => !stories.has(id))
+  }
+  return (await page(db, filter, undefined, 1e6)).items.map((p) => p.id)
+}
+export async function postsByIds(db: DB, ids: string[]) {
+  const store = db.transaction('posts').store
+  return (await Promise.all(ids.map((id) => store.get(id)))).filter((p) => !!p)
+}
+export async function clipIds(db: DB) {
+  return db.getAllKeysFromIndex('posts', 'category', IDBKeyRange.bound(['short'], ['short', []]))
 }
 export type Cursor = [string, string]
 export async function page(db: DB, filter: Filter = {}, after?: Cursor, limit = 18, signal?: AbortSignal) {

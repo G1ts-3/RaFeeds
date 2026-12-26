@@ -1,9 +1,9 @@
 import { useEffect, useState, useRef } from 'react'
 import { useNavigate } from 'react-router'
 import { drive, permission, type Drive } from '../data/drive'
-import { folder, validId, media, isSidecar, type FileRow } from '../domain/importer'
+import { validId } from '../domain/importer'
+import { connectAndroid, connectionMessage, type Connection } from '../data/android'
 import { useSession } from '../app/session'
-import { Dialog } from '../ui/common'
 type Token = { access_token?: string; scope?: string; expires_in: number; error?: string }
 type Pick = { action: string; docs?: { id: string }[] }
 interface Builder {
@@ -117,14 +117,6 @@ export function GoogleLogin({ connect }: { connect: (s: Drive) => void }) {
             try {
               setFinding(true)
               const source = await drive(t.access_token, Number(t.expires_in), pick)
-              if (!source.roots.length) {
-                try {
-                  const found = await source.discover()
-                  if (found.length) await source.select(found)
-                } catch {
-                  // Fall back cleanly to manual source selection if discovery fails.
-                }
-              }
               if (alive.current) connect(source)
               else await source.close(false)
             } catch {
@@ -142,128 +134,49 @@ export function GoogleLogin({ connect }: { connect: (s: Drive) => void }) {
   return (
     <>
       <p>
-        Berikan akses ke folder RaKeepsake atau file pilihan. Aplikasi hanya membaca arsip, dan token hanya
-        berlaku selama sesi.
+        Pilih akun Google yang dipakai RaKeepsake. Isi folder RaKeepsake langsung muncul di Beranda. Aplikasi
+        hanya membaca arsip, dan token hanya berlaku selama sesi.
       </p>
       {error && <p role="alert">{error}</p>}
       <button disabled={!ready || finding} className="primary" onClick={login}>
-        {finding ? 'Menyiapkan folder RaKeepsake…' : ready ? 'Lanjutkan dengan Google' : 'Menunggu Google…'}
+        {finding ? 'Menyambungkan…' : ready ? 'Lanjutkan dengan Google' : 'Menunggu Google…'}
       </button>
     </>
   )
 }
 export function Sources() {
-  const { source, sync, busy, status, notify, refresh } = useSession(),
+  const { source, sync, busy, status, channels, notify, refresh, leave } = useSession(),
     s = source as Drive
-  const [options, list] = useState<FileRow[]>([]),
-    [chosen, select] = useState(s.roots),
-    [cursor, more] = useState<string>(),
-    [error, fail] = useState(''),
-    [confirm, set] = useState(false),
-    [loading, wait] = useState(false)
   const nav = useNavigate()
-  async function loadMore(page?: string) {
-    wait(true)
-    fail('')
-    try {
-      const result = await s.api.list(undefined, page)
-      if (s.signal.aborted) return
-      list((items) => [
-        ...new Map(
-          [...items, ...result.files]
-            .filter(
-              (f) =>
-                !f.driveId &&
-                !f.trashed &&
-                (media.test(f.mimeType) || f.mimeType === folder || isSidecar(f.name)),
-            )
-            .map((f) => [f.id, f]),
-        ).values(),
-      ])
-      more(result.nextPageToken)
-      if (result.incompleteSearch) fail('Daftar belum lengkap.')
-    } catch {
-      fail('Daftar belum bisa dibaca. Coba lagi atau periksa akses Google.')
-    } finally {
-      wait(false)
-    }
-  }
-  const resume = useRef(sync)
-  useEffect(() => {
-    if (s.roots.length) void resume.current(false)
-  }, [s])
-  const initial = useRef(loadMore)
-  useEffect(() => {
-    void initial.current()
-  }, [])
+  const count = channels.reduce((n, c) => n + c.count, 0)
   async function choose() {
     try {
       const ids = await s.pick()
-      const files = await Promise.all(ids.map((id) => s.api.file(id)))
-      if (s.signal.aborted) return
-      list((prev) => [...new Map([...prev, ...files].map((f) => [f.id, f])).values()])
-      select((prev) => [...new Set([...prev, ...ids])])
+      if (!ids.length || s.signal.aborted) return
+      await s.select(ids)
+      await refresh()
+      await sync(true, true)
+      if (!s.signal.aborted && (await s.db.count('posts'))) nav('/', { replace: true })
     } catch {
       notify('Pemilihan file gagal. Periksa konfigurasi Picker.')
     }
   }
-  async function apply() {
-    set(false)
-    await s.select(chosen)
-    await refresh()
-    await sync(true, true)
-    if (!s.signal.aborted && (await s.db.count('posts'))) nav('/', { replace: true })
-  }
   return (
     <div className="sheet">
       <h2>{s.name}</h2>
-      <p>Hanya file pilihan dan isi folder yang dapat diakses. Akses ke unggahan baru belum terverifikasi.</p>
-      {canPick && (
-        <button className="action" onClick={choose}>
-          Pilih dari Drive
-        </button>
-      )}
-      {error && <p role="alert">{error}</p>}
-      {!options.length && !loading && (
+      {s.roots.length ? (
         <p>
-          Folder RaKeepsake belum terlihat otomatis dengan izin drive.file. Pastikan proyek Google Cloud sama
-          dengan RaKeepsake atau pilih folder lewat Google Picker.
+          Folder RaKeepsake di akun ini dibaca otomatis. {count} postingan dari {channels.length} kanal.
         </p>
+      ) : (
+        !busy && (
+          <p>
+            Folder RaKeepsake belum terlihat di akun ini. Pastikan akunnya sama dengan yang dipakai RaKeepsake
+            dan sudah ada unggahan, lalu sinkronkan lagi.
+          </p>
+        )
       )}
-      {options.map((f) => (
-        <label className="flex gap-3 items-center min-h-11" key={f.id}>
-          <input
-            type="checkbox"
-            checked={chosen.includes(f.id)}
-            onChange={() =>
-              select(chosen.includes(f.id) ? chosen.filter((id) => id !== f.id) : [...chosen, f.id])
-            }
-          />
-          <span>
-            {f.name}
-            <small>{f.mimeType === folder ? 'Folder' : 'File'}</small>
-          </span>
-        </label>
-      ))}
-      {(cursor || error) && (
-        <button className="link" disabled={loading} onClick={() => loadMore(cursor)}>
-          {error ? 'Coba lagi' : 'Muat lagi'}
-        </button>
-      )}
-      {loading && <p>Memuat daftar…</p>}
-      {chosen.length > 0 && (
-        <button className="link" disabled={!!busy} onClick={() => select([])}>
-          Kosongkan pilihan
-        </button>
-      )}
-      <button
-        className="primary"
-        disabled={!!busy || (!chosen.length && !s.roots.length)}
-        onClick={() => set(true)}
-      >
-        Terapkan pilihan ({chosen.length})
-      </button>
-      <button className="action" disabled={!!busy || !s.roots.length} onClick={() => sync()}>
+      <button className="primary" disabled={!!busy} onClick={() => sync()}>
         Sinkronkan
       </button>
       {s.roots.length > 0 && (
@@ -271,7 +184,15 @@ export function Sources() {
           Bangun ulang indeks lokal
         </button>
       )}
-      {status?.limited && <p>Beberapa file belum bisa dibaca. Tinjau akses Google dan pilihan sumber.</p>}
+      {canPick && !s.roots.length && (
+        <button className="action" disabled={!!busy} onClick={choose}>
+          Pilih dari Drive
+        </button>
+      )}
+      <button className="action" disabled={!!busy} onClick={() => leave(false, 'switch')}>
+        Ganti akun Google
+      </button>
+      {status?.limited && <p>Beberapa file belum bisa dibaca. Coba bangun ulang indeks lokal.</p>}
       {s.review.length > 0 && (
         <details>
           <summary>Tinjau file ({s.review.length})</summary>
@@ -281,22 +202,52 @@ export function Sources() {
           ))}
         </details>
       )}
-      {confirm && (
-        <Dialog title="Konfirmasi sumber" close={() => set(false)}>
-          <p>
-            {chosen.length
-              ? 'Saya memastikan semua pilihan dan isi subfolder merupakan arsip Kreator. Jangan sertakan folder campuran atau Ruang Oshi.'
-              : 'Lepaskan semua sumber dari tampilan lokal?'}
-          </p>
-          <p>File di Drive tetap utuh.</p>
-          <button className="primary" onClick={apply}>
-            Konfirmasi
-          </button>
-          <button className="action" onClick={() => set(false)}>
-            Batal
-          </button>
-        </Dialog>
-      )}
     </div>
+  )
+}
+export function AndroidLogin({
+  connect,
+  initial,
+  switching,
+}: {
+  connect: (s: Drive) => void
+  initial?: Connection
+  switching: boolean
+}) {
+  const [busy, wait] = useState(false),
+    [result, set] = useState(initial)
+  async function login() {
+    wait(true)
+    set(undefined)
+    try {
+      const c = await connectAndroid(switching ? 'switch' : 'ask')
+      if (c.status === 'ok') {
+        connect(await drive(null))
+        return
+      }
+      set(c)
+    } catch {
+      set({ status: 'network' })
+    }
+    wait(false)
+  }
+  return (
+    <>
+      <p>
+        Pilih akun Google yang dipakai RaKeepsake. Isi folder RaKeepsake langsung muncul di Beranda. Aplikasi
+        hanya membaca arsip.
+      </p>
+      {result && result.status !== 'consent' && <p role="alert">{connectionMessage(result)}</p>}
+      {result?.sha1 && (
+        <p style={{ overflowWrap: 'anywhere', userSelect: 'text' }}>
+          Package: id.rafeeds
+          <br />
+          SHA-1: {result.sha1}
+        </p>
+      )}
+      <button disabled={busy} className="primary" onClick={login}>
+        {busy ? 'Menyambungkan…' : 'Lanjutkan dengan Google'}
+      </button>
+    </>
   )
 }

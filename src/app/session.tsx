@@ -9,13 +9,23 @@ import {
   type Post,
   type Channel,
 } from '../domain/model'
-import { getMarks, page, type Source, type Cursor, type SyncResult } from '../data/db'
+import {
+  getMarks,
+  matchingIds,
+  page,
+  postsByIds,
+  type Source,
+  type Cursor,
+  type SyncResult,
+} from '../data/db'
 import brand from './brand.json'
+import { shuffle } from '../features/queue'
+import { collectFaces, savedFaces, type Faces } from '../data/faces'
 export const appName = import.meta.env.VITE_APP_NAME || brand.name
 export const isDrive = (s: Source) => s.scope.accountKey !== 'demo'
 type SessionProps = {
   source: Source
-  leave: (erase: boolean) => void
+  leave: (erase: boolean, reason?: 'expired' | 'switch') => void
   notify: (s: string) => void
   children: ReactNode
 }
@@ -29,8 +39,13 @@ function useArchive({ source, leave, notify }: SessionProps) {
     [version, setVersion] = useState(0),
     [status, setStatus] = useState<SyncResult>()
   const syncing = useRef(false),
+    last = useRef(0),
     memory = useRef(new Map<string, unknown>())
   const db = source.db
+  const [mix, setMix] = useState({ feed: 0, lead: 0, explore: 0 })
+  const [order, setOrder] = useState<Order>('acak')
+  const isEmpty = useRef(true)
+  isEmpty.current = !channels.length
   const failure = useCallback(
     () => notify('Data lokal belum tersimpan. Periksa ruang penyimpanan.'),
     [notify],
@@ -102,12 +117,14 @@ function useArchive({ source, leave, notify }: SessionProps) {
         return
       }
       syncing.current = true
-      setBusy('Memeriksa pembaruan…')
+      last.current = Date.now()
+      // Pemeriksaan otomatis berjalan diam-diam bila arsip sudah tampil.
+      const quiet = !manual && channels.length > 0
+      if (!quiet) setBusy('Memeriksa pembaruan…')
       try {
-        const result = await source.sync(
-          (total) => setBusy('Menyusun arsip · ' + total + ' file ditemukan'),
-          rebuild,
-        )
+        const result = await source.sync((total) => {
+          if (!quiet) setBusy('Menyusun arsip · ' + total + ' file ditemukan')
+        }, rebuild)
         if (source.signal.aborted) return
         setStatus(result)
         if (result.added && location.pathname === '/' && channels.length > 0 && !result.limited)
@@ -117,17 +134,19 @@ function useArchive({ source, leave, notify }: SessionProps) {
             await refresh()
           if (manual)
             notify(
-              result.limited
-                ? 'Beberapa file belum bisa dibaca dengan izin sekarang.'
-                : result.added
-                  ? 'Arsip diperbarui.'
-                  : 'Arsip sudah mutakhir.',
+              result.missing
+                ? 'Folder RaKeepsake belum ada di akun ini.'
+                : result.limited
+                  ? 'Beberapa file belum bisa dibaca dengan izin sekarang.'
+                  : result.added
+                    ? 'Arsip diperbarui.'
+                    : 'Arsip sudah mutakhir.',
             )
         }
       } catch (e) {
         if (!source.signal.aborted) {
           await refresh().catch(failure)
-          notify(e instanceof Error ? e.message : 'Gagal menyusun arsip.')
+          if (!quiet) notify(e instanceof Error ? e.message : 'Gagal menyusun arsip.')
         }
       } finally {
         syncing.current = false
@@ -139,15 +158,15 @@ function useArchive({ source, leave, notify }: SessionProps) {
   useEffect(() => {
     if (!isDrive(source) || !ready) return
     const check = () => {
-      if (!document.hidden && navigator.onLine) void sync(false)
+      if (!document.hidden && navigator.onLine && Date.now() - last.current > 60000) void sync(false)
     }
-    if ('roots' in source && Array.isArray((source as { roots?: string[] }).roots) && (source as { roots: string[] }).roots.length > 0) {
-      check()
-    }
+    // Beri waktu halaman pertama untuk tampil sebelum memeriksa Drive.
+    const first = setTimeout(check, isEmpty.current ? 0 : 1500)
     const timer = setInterval(check, 300000)
     document.addEventListener('visibilitychange', check)
     window.addEventListener('online', check)
     return () => {
+      clearTimeout(first)
       clearInterval(timer)
       document.removeEventListener('visibilitychange', check)
       window.removeEventListener('online', check)
@@ -167,7 +186,40 @@ function useArchive({ source, leave, notify }: SessionProps) {
     mq.addEventListener('change', update)
     return () => mq.removeEventListener('change', update)
   }, [prefs.theme])
+  const [faces, setFaces] = useState<Faces>({})
+  const social = !!source.direct && prefs.webFaces !== false
+  const roster = useRef(channels)
+  roster.current = channels
+  useEffect(() => {
+    if (!social) {
+      setFaces({})
+      return
+    }
+    const abort = new AbortController()
+    savedFaces(abort.signal)
+      .then(setFaces)
+      .catch(() => {})
+    return () => abort.abort()
+  }, [social])
+  const amount = channels.length
+  useEffect(() => {
+    if (!social || !amount || prefs.saver) return
+    const abort = new AbortController()
+    // Isi halaman didahulukan, foto profil menyusul.
+    const timer = setTimeout(
+      () =>
+        void collectFaces(roster.current, abort.signal, (key, version) =>
+          setFaces((f) => ({ ...f, [key]: version })),
+        ),
+      5000,
+    )
+    return () => {
+      clearTimeout(timer)
+      abort.abort()
+    }
+  }, [social, amount, prefs.saver])
   return {
+    faces,
     source,
     leave,
     notify,
@@ -185,8 +237,19 @@ function useArchive({ source, leave, notify }: SessionProps) {
     refresh,
     version,
     memory: memory.current,
+    mix,
+    order,
+    setOrder,
+    /** Mengacak ulang halaman, lalu memeriksa Drive di latar. */
+    renew: (where: 'feed' | 'explore') => {
+      setMix((m) => ({ ...m, [where]: m[where] + 1, lead: 0 }))
+      window.scrollTo(0, 0)
+      void sync(false)
+    },
     clearHistory,
     showNew: () => {
+      // Yang baru tampil paling atas, sisanya diacak.
+      setMix((m) => ({ ...m, feed: m.feed + 1, lead: fresh }))
       setFresh(0)
       void refresh()
       window.scrollTo(0, 0)
@@ -224,21 +287,50 @@ export function useBack() {
     else nav('/', { replace: true })
   }, [nav])
 }
-export function useRows(filter: Filter, limit = 18) {
+export type Order = 'acak' | 'baru' | 'lama'
+export type Mix = { order: Order; stamp: number; lead?: number }
+const orders = new WeakMap<Source, Map<string, Promise<string[]>>>()
+/** Urutan acak disimpan selama app terbuka, jadi kembali ke halaman tidak mengubah posisinya. */
+function ordered(source: Source, filter: Filter, { order, stamp, lead = 0 }: Mix, version: number) {
+  const map = orders.get(source) ?? new Map<string, Promise<string[]>>()
+  orders.set(source, map)
+  const key = JSON.stringify([filter, order, order === 'acak' ? stamp : version])
+  let job = map.get(key)
+  if (!job) {
+    if (map.size > 12) map.delete(map.keys().next().value!)
+    job = matchingIds(source.db, filter).then((ids) => {
+      if (!ids.length) map.delete(key)
+      return order === 'lama' ? ids.reverse() : [...ids.slice(0, lead), ...shuffle(ids.slice(lead))]
+    })
+    job.catch(() => map.delete(key))
+    map.set(key, job)
+  }
+  return job
+}
+async function mixed(source: Source, filter: Filter, mix: Mix, version: number, count: number) {
+  const ids = await ordered(source, filter, mix, version)
+  const next: Cursor | undefined = ids.length > count ? ['', ''] : undefined
+  return { items: await postsByIds(source.db, ids.slice(0, count)), next }
+}
+export function useRows(filter: Filter, limit = 18, mix?: Mix) {
   const { source, version } = useSession(),
-    key = JSON.stringify(filter)
-  const [cursors, setCursors] = useRemember<Cursor[]>('page-' + key, [])
+    key = JSON.stringify([filter, mix ?? null])
+  const [saved, save] = useRemember('pages-' + key, 1)
   const [state, set] = useState<{ items: Post[]; next?: Cursor; loading: boolean }>({
     items: [],
     loading: true,
   })
-  const [pos, setPos] = useState({ key, stack: cursors })
-  const stack = pos.key === key ? pos.stack : []
-  const after = stack.at(-1)
+  const [pos, setPos] = useState({ key, pages: saved })
+  const pages = pos.key === key ? pos.pages : 1
   useEffect(() => {
     const abort = new AbortController()
     set((s) => ({ ...s, loading: true }))
-    page(source.db, JSON.parse(key), after, limit, abort.signal)
+    const [filter, mix] = JSON.parse(key) as [Filter, Mix | null]
+    const load =
+      mix && mix.order !== 'baru'
+        ? mixed(source, filter, mix, version, limit * pages)
+        : page(source.db, filter, undefined, limit * pages, abort.signal)
+    load
       .then((r) => {
         if (!abort.signal.aborted) set({ ...r, loading: false })
       })
@@ -246,18 +338,16 @@ export function useRows(filter: Filter, limit = 18) {
         if (!abort.signal.aborted) set({ loading: false, items: [] })
       })
     return () => abort.abort()
-  }, [source, version, key, after, limit])
-  function move(stack: Cursor[]) {
-    setCursors(stack)
-    setPos({ key, stack })
-    window.scrollTo(0, 0)
-  }
-  const next = state.next
-  return {
-    ...state,
-    next: next ? () => move([...stack, next]) : undefined,
-    prev: stack.length ? () => move(stack.slice(0, -1)) : undefined,
-  }
+  }, [source, version, key, pages, limit])
+  // Halaman berikutnya disambung di bawah saat digulir.
+  const next =
+    state.next && !state.loading
+      ? () => {
+          save(pages + 1)
+          setPos({ key, pages: pages + 1 })
+        }
+      : undefined
+  return { ...state, next }
 }
 export function usePost(id?: string) {
   const { source, version } = useSession()

@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { Camera, RefreshCw } from 'lucide-react'
+import { makeFace } from '../ui/media'
 import { Link, useLocation } from 'react-router'
 import {
   Search,
@@ -31,14 +33,16 @@ function Types({ active, set, types }: { active?: string; set: (type: string) =>
   )
 }
 export function Explore() {
-  const { channels, source } = useSession(),
+  const { channels, source, mix, order, setOrder, renew } = useSession(),
     location = useLocation()
   const [filter, apply] = useRemember<Filter>(
     'filters',
     location.state?.channel ? { channels: [location.state.channel] } : {},
   )
   const [show, setShow] = useRemember('show', false),
-    rows = useRows(filter)
+    // Hasil pencarian teks lebih mudah dibaca urut tanggal.
+    sort = filter.q && order === 'acak' ? 'baru' : order,
+    rows = useRows(filter, 18, { order: sort, stamp: mix.explore })
   const query = normalized(filter.q ?? '')
   const people = channels.filter(
     (c) =>
@@ -50,6 +54,9 @@ export function Explore() {
   return (
     <>
       <Header title="Jelajah">
+        <button aria-label="Muat ulang" className="icon" onClick={() => renew('explore')}>
+          <RefreshCw key={mix.explore} className={mix.explore ? 'spin' : ''} size={20} />
+        </button>
         <button aria-label="Filter" className="icon" aria-pressed={show} onClick={() => setShow(!show)}>
           <SlidersHorizontal />
         </button>
@@ -134,6 +141,19 @@ export function Explore() {
         </div>
       )}
       <Types active={filter.type} set={(type) => patch({ type })} />
+      <div className="sorts" role="group" aria-label="Urutan">
+        {(
+          [
+            ['acak', 'Acak'],
+            ['baru', 'Terbaru'],
+            ['lama', 'Terlama'],
+          ] as const
+        ).map(([value, label]) => (
+          <button key={value} aria-pressed={sort === value} onClick={() => setOrder(value)}>
+            {label}
+          </button>
+        ))}
+      </div>
       <Grid items={rows.items} />
       <Pager {...rows} />
       {!rows.loading && !rows.items.length && (
@@ -167,6 +187,7 @@ export function Profile({ id }: { id: string }) {
   const [type, setType] = useRemember('type', ''),
     [channel, setChannel] = useRemember('channel', ''),
     [list, setList] = useRemember('list', false)
+  const [face, setFace] = useState(false)
   const [link, setLink] = useState<'merge' | 'split'>(),
     [choice, setChoice] = useState('')
   const options = channels.filter((item) =>
@@ -176,6 +197,7 @@ export function Profile({ id }: { id: string }) {
   const visible = channel ? members.filter((m) => m.id === channel) : members
   const rows = useRows({ channels: visible.map((m) => m.id), type })
   if (!c) return <Empty />
+  const shown = members.find((m) => m.id === channel) ?? c
   function confirm() {
     if (!chosen) return
     const union = [...new Set([...group, ...(prefs.groups.find((g) => g.includes(choice)) ?? [choice])])]
@@ -200,7 +222,10 @@ export function Profile({ id }: { id: string }) {
         </button>
       </Header>
       <div className="profile">
-        <Avatar c={c} size={76} />
+        <button className="face" aria-label="Ganti foto profil" onClick={() => setFace(true)}>
+          <Avatar c={shown} size={76} />
+          <Camera size={15} />
+        </button>
         <div>
           <h2>{c.name}</h2>
           <p>
@@ -241,6 +266,46 @@ export function Profile({ id }: { id: string }) {
       <Types active={type} set={setType} types={visible.flatMap((m) => m.types)} />
       {list ? rows.items.map((p) => <Card p={p} key={p.id} />) : <Grid items={rows.items} />}
       <Pager {...rows} />
+      {face && (
+        <Dialog title="Foto profil" close={() => setFace(false)}>
+          <p>
+            Untuk {platforms[shown.platform]} · @{shown.handle}. Pilih foto profil aslinya dari galeri.
+            Fotonya hanya disimpan di perangkat ini.
+          </p>
+          <label className="primary pick">
+            Pilih foto
+            <input
+              type="file"
+              accept="image/*"
+              onChange={async (e) => {
+                const file = e.target.files?.[0]
+                if (!file) return
+                try {
+                  const image = await makeFace(file)
+                  settings({ faces: { ...prefs.faces, [shown.id]: image } })
+                  setFace(false)
+                  notify('Foto profil diganti.')
+                } catch {
+                  notify('Foto ini tidak bisa dibuka. Coba JPG atau PNG.')
+                }
+              }}
+            />
+          </label>
+          {prefs.faces?.[shown.id] && (
+            <button
+              className="link"
+              onClick={() => {
+                const faces = { ...prefs.faces }
+                delete faces[shown.id]
+                settings({ faces })
+                setFace(false)
+              }}
+            >
+              Kembalikan foto otomatis
+            </button>
+          )}
+        </Dialog>
+      )}
       {link && (
         <Dialog
           title={link === 'merge' ? 'Hubungkan kanal' : 'Pisahkan kanal'}

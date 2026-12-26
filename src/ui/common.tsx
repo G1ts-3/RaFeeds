@@ -1,5 +1,5 @@
-import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react'
-import { ArrowLeft, X, ChevronLeft, ChevronRight } from 'lucide-react'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { ArrowLeft, X } from 'lucide-react'
 import { Link } from 'react-router'
 import { appName, useBack } from '../app/session'
 import brand from '../app/brand.json'
@@ -25,9 +25,17 @@ function avatarHue(s: string) {
   return h
 }
 export function Avatar({ c, size = 38 }: { c: Channel; size?: number }) {
-  const src = useAvatar(c)
-  return src ? (
-    <img className="avatar" width={size} height={size} src={src} alt="" />
+  const src = useAvatar(c),
+    [broken, setBroken] = useState<string>()
+  return src && src !== broken ? (
+    <img
+      className="avatar"
+      style={{ width: size, height: size }}
+      src={src}
+      alt=""
+      decoding="async"
+      onError={() => setBroken(src)}
+    />
   ) : (
     <span
       className="avatar fallback"
@@ -112,21 +120,14 @@ export function Empty({ children }: { children?: ReactNode }) {
     </div>
   )
 }
-export function Pager({ next, prev }: { next?: () => void; prev?: () => void }) {
-  return next || prev ? (
-    <div className="pager">
-      {prev && (
-        <button className="action" onClick={prev}>
-          <ChevronLeft />
-          Sebelumnya
-        </button>
-      )}
-      {next && (
-        <button className="action" onClick={next}>
-          Berikutnya
-          <ChevronRight />
-        </button>
-      )}
-    </div>
-  ) : null
+/** Memuat halaman berikutnya sebelum ujung daftar terlihat. */
+export function Pager({ next }: { next?: () => void }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!next) return
+    const watch = new IntersectionObserver(([e]) => e.isIntersecting && next(), { rootMargin: '1200px' })
+    watch.observe(ref.current!)
+    return () => watch.disconnect()
+  })
+  return <div ref={ref} aria-hidden="true" />
 }

@@ -1,3 +1,4 @@
+import { shuffle } from '../../src/features/queue'
 import 'fake-indexeddb/auto'
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { openDB } from 'idb'
@@ -240,7 +241,7 @@ describe('D03–06 · simulator perubahan', () => {
           ? [
               { fileId: 'b', removed: true },
               { fileId: 'b', removed: true },
-              { fileId: 'a', file: file('a') },
+              { fileId: 'a', file: { ...file('a'), name: 'baru.jpg' } },
               { fileId: 'd', file: file('d') },
             ]
           : [{ fileId: 'outside', file: file('outside', 'elsewhere') }]
@@ -307,6 +308,21 @@ describe('D03–06 · simulator perubahan', () => {
       expect.objectContaining({ method: 'GET', cache: 'no-store' }),
     )
   })
+})
+it('V01 · urutan acak murni, pembuka berganti', () => {
+  const ids = ['a', 'b', 'c', 'd', 'e']
+  for (let i = 0; i < 50; i++) {
+    expect(shuffle(ids).sort()).toEqual(ids)
+    expect(shuffle(ids, 'c')[0]).not.toBe('c')
+  }
+  // Setiap posisi awal punya peluang yang sama.
+  const first: Record<string, number> = {}
+  for (let i = 0; i < 5000; i++) {
+    const [id] = shuffle(ids)
+    first[id] = (first[id] ?? 0) + 1
+  }
+  for (const id of ids) expect(Math.abs(first[id] - 1000)).toBeLessThan(200)
+  expect(shuffle(['x'], 'x')).toEqual(['x'])
 })
 describe('V02 V03 · batas byte dan Range', () => {
   it('rentang awal, suffix, terbuka dan tidak valid', () => {

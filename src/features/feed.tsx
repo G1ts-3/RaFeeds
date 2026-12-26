@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import {
   Heart,
@@ -15,11 +15,16 @@ import {
   UserRound,
   ArrowUp,
   Filter,
+  Volume2,
+  VolumeX,
 } from 'lucide-react'
-import { dateLabel, day, fmt, platforms, resume, video, type Post } from '../domain/model'
+import { dateLabel, day, fmt, platforms, resume, video, type Asset, type Post } from '../domain/model'
 import { useBack, usePost, useRows, useSession, isDrive } from '../app/session'
 import { Avatar, Dialog, Empty, Header, Logo, Pager } from '../ui/common'
-import { Picture, useVisible } from '../ui/media'
+import { Picture, useMedia, useVisible } from '../ui/media'
+import { reduced } from '../ui/swipe'
+import { prepareAfter, setMuted, trackFocus, useMuted } from '../ui/focus'
+import { Lightbox } from './lightbox'
 export const target = (p: Post) =>
   p.kind === 'short'
     ? '/video'
@@ -100,19 +105,81 @@ function Caption({ p, full = false }: { p: Post; full?: boolean }) {
     </div>
   )
 }
+/** Video Beranda yang berputar sendiri di atas pratinjaunya. */
+function Inline({ a, clock, filled }: { a: Asset; clock: { current: number }; filled: () => void }) {
+  const { src } = useMedia(a, true),
+    muted = useMuted(),
+    [shown, show] = useState(false),
+    told = useRef(false)
+  if (!src) return null
+  return (
+    <video
+      className={'inline' + (shown ? ' shown' : '')}
+      src={src}
+      muted={muted}
+      autoPlay
+      loop
+      playsInline
+      disablePictureInPicture
+      onPlaying={() => show(true)}
+      onError={() => show(false)}
+      onTimeUpdate={(e) => {
+        const v = e.currentTarget
+        clock.current = v.currentTime
+        const end = v.buffered.length ? v.buffered.end(v.buffered.length - 1) : 0
+        if (told.current || end < Math.min(v.duration - 0.5, v.currentTime + 10)) return
+        told.current = true
+        filled()
+      }}
+    />
+  )
+}
 export function Card({ p, detail = false }: { p: Post; detail?: boolean }) {
-  const { marks, mark } = useSession(),
+  const { marks, mark, prefs, source } = useSession(),
     [menu, setMenu] = useState(false),
     ref = useRef<HTMLElement>(null)
   const nav = useNavigate(),
     len = p.assets.length,
     i = Math.min(marks[p.id]?.slide ?? 0, len - 1),
     a = p.assets[i]
-  const start = useRef([0, 0]),
-    swiped = useRef(false)
+  const strip = useRef<HTMLDivElement>(null),
+    settle = useRef(0)
   const x = p.channel.platform === 'x'
   const advance = (n: number) => {
-    if (n >= 0 && n < len) mark(p.id, { slide: n })
+    const el = strip.current
+    if (!el || n < 0 || n >= len) return
+    el.scrollTo({ left: n * el.clientWidth, behavior: reduced() ? 'auto' : 'smooth' })
+    mark(p.id, { slide: n })
+  }
+  const initial = useRef(i)
+  useLayoutEffect(() => {
+    const el = strip.current
+    if (el) el.scrollLeft = initial.current * el.clientWidth
+    return () => clearTimeout(settle.current)
+  }, [])
+  const frame = useRef<HTMLDivElement>(null),
+    clock = useRef(0),
+    muted = useMuted(),
+    [playing, play] = useState(false),
+    [open, setOpen] = useState<{ index: number; time?: number; origin: string }>()
+  // Web dengan Drive harus mengunduh seluruh file dulu, jadi di sana video menunggu diketuk.
+  const auto = !detail && video(a) && !prefs.saver && !reduced() && (!!a.local || !!source.direct)
+  useEffect(() => {
+    if (!auto) return
+    clock.current = 0
+    return trackFocus({ el: frame.current!, set: play, prepare: () => source.prefetch?.(a, false) })
+  }, [auto, a, source])
+  const show = (item: Asset, n: number, e: React.MouseEvent) => {
+    const time = playing && clock.current > 0.5 ? clock.current : undefined
+    if (video(item)) setMuted(false)
+    if (p.kind === 'short' && !detail) nav('/video', { state: { id: p.id, time } })
+    else if (p.kind === 'live') nav('/live/' + p.id, { state: { time } })
+    else
+      setOpen({
+        index: n,
+        time,
+        origin: (e.clientX || innerWidth / 2) + 'px ' + (e.clientY || innerHeight / 2) + 'px',
+      })
   }
   const viewed = useCallback(() => mark(p.id, { seen: Date.now() }), [p.id, mark])
   useVisible(ref, detail ? undefined : viewed)
@@ -152,39 +219,45 @@ export function Card({ p, detail = false }: { p: Post; detail?: boolean }) {
       {!detail && postHeader}
       {x && !detail && caption}
       <div
+        ref={frame}
         className="frame"
         style={{ aspectRatio: detail ? undefined : Math.max(0.8, ratio) }}
         onKeyDown={(e) => {
           if (e.key === 'ArrowRight') advance(i + 1)
           if (e.key === 'ArrowLeft') advance(i - 1)
         }}
-        onTouchStart={(e) => {
-          swiped.current = false
-          start.current = [e.touches[0].clientX, e.touches[0].clientY]
-        }}
-        onTouchEnd={(e) => {
-          const dx = e.changedTouches[0].clientX - start.current[0],
-            dy = e.changedTouches[0].clientY - start.current[1]
-          if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.3) {
-            swiped.current = true
-            advance(i + (dx > 0 ? -1 : 1))
-          }
-        }}
       >
-        {detail && !video(a) ? (
-          <Picture key={a.id} post={p} index={i} />
-        ) : (
-          <button
-            className="mediaBtn"
-            aria-label={video(a) ? 'Putar ' + p.caption : 'Buka postingan ' + p.channel.name}
-            onPointerDown={() => (swiped.current = false)}
-            onClick={() => {
-              if (!swiped.current) nav(detail ? '/live/' + p.id : target(p), { state: { id: p.id } })
-            }}
-          >
-            <Picture key={a.id} post={p} index={i} />
-          </button>
-        )}
+        <div
+          ref={strip}
+          className="slides"
+          onScroll={(e) => {
+            const el = e.currentTarget
+            clearTimeout(settle.current)
+            settle.current = window.setTimeout(() => {
+              const n = Math.round(el.scrollLeft / el.clientWidth)
+              if (n !== i && n < len) mark(p.id, { slide: n })
+            }, 90)
+          }}
+        >
+          {p.assets.map((item, n) =>
+            Math.abs(n - i) > 1 ? (
+              <div key={item.id} className="slide" />
+            ) : (
+              <div key={item.id} className="slide" inert={n !== i}>
+                <button
+                  className="mediaBtn"
+                  aria-label={video(item) ? 'Putar ' + p.caption : 'Perbesar foto ' + p.channel.name}
+                  onClick={(e) => show(item, n, e)}
+                >
+                  <Picture post={p} index={n} eager={n !== i && (detail || !!marks[p.id]?.seen)} />
+                  {playing && n === i && video(item) && (
+                    <Inline a={item} clock={clock} filled={() => prepareAfter(frame.current!)} />
+                  )}
+                </button>
+              </div>
+            ),
+          )}
+        </div>
         {len > 1 && (
           <>
             <span className="badge">
@@ -208,7 +281,28 @@ export function Card({ p, detail = false }: { p: Post; detail?: boolean }) {
             {fmt(a.duration)}
           </span>
         )}
+        {playing && (
+          <button
+            className="sound"
+            aria-label={muted ? 'Aktifkan suara' : 'Bisukan'}
+            onClick={() => setMuted(!muted)}
+          >
+            {muted ? <VolumeX /> : <Volume2 />}
+          </button>
+        )}
       </div>
+      {open && (
+        <Lightbox
+          p={p}
+          index={open.index}
+          from={open.time}
+          origin={open.origin}
+          close={(n) => {
+            setOpen(undefined)
+            if (n !== i) advance(n)
+          }}
+        />
+      )}
       <div className="postInfo">
         {detail && postHeader}
         {detail && x && caption}
@@ -298,19 +392,20 @@ function Stories() {
   ) : null
 }
 export function Feed() {
-  const rows = useRows({ mode: 'feed' }),
-    { sync, busy, fresh, showNew, source, leave, channels } = useSession()
+  const { busy, fresh, showNew, source, leave, channels, mix, renew } = useSession(),
+    rows = useRows({ mode: 'feed' }, 18, { order: 'acak', stamp: mix.feed, lead: mix.lead }),
+    [broken, noPhoto] = useState(false)
   return (
     <>
       <header className="bar homebar">
         <button
-          aria-label="Ke atas atau periksa pembaruan"
+          aria-label="Ke atas atau acak ulang"
           onClick={() => {
             if (scrollY > 0) {
               const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
               window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' })
             } else {
-              void sync()
+              renew('feed')
             }
           }}
         >
@@ -322,11 +417,22 @@ export function Feed() {
           </button>
         )}
         <div className="flex items-center ml-auto">
-          <button className="icon" aria-label="Sinkronkan" onClick={() => sync()} disabled={!!busy}>
-            <RefreshCw size={20} />
+          <button className="icon" aria-label="Muat ulang" onClick={() => renew('feed')} disabled={!!busy}>
+            <RefreshCw key={mix.feed} className={mix.feed ? 'spin' : ''} size={20} />
           </button>
           <Link className="account icon" aria-label="Pengaturan akun" to="/pengaturan">
-            <UserRound size={20} />
+            {source.photo && !broken ? (
+              <img
+                className="avatar"
+                src={source.photo}
+                alt=""
+                referrerPolicy="no-referrer"
+                style={{ width: 34, height: 34 }}
+                onError={() => noPhoto(true)}
+              />
+            ) : (
+              <UserRound size={20} />
+            )}
           </Link>
         </div>
       </header>
@@ -343,10 +449,10 @@ export function Feed() {
             ? 'Sedang mengambil arsip dari Drive…'
             : channels.length
               ? 'Belum ada postingan di sini.'
-              : 'Pilih arsip yang mau kamu lihat.'}
+              : 'Belum ada arsip RaKeepsake yang terbaca di akun ini.'}
           {!busy && (
             <Link to="/pengaturan/sumber" className="action">
-              Pilih sumber
+              Periksa sumber
             </Link>
           )}
         </Empty>
