@@ -12,6 +12,7 @@ import {
 import { useLocation, useNavigate } from 'react-router'
 import {
   defaults,
+  mergeMarks,
   type Filter,
   type Marks,
   type Mark,
@@ -21,6 +22,7 @@ import {
 } from '../domain/model'
 import {
   getMarks,
+  movedIds,
   matchingIds,
   page,
   postsByIds,
@@ -61,19 +63,52 @@ function useArchive({ source, leave, notify }: SessionProps) {
     () => notify('Data lokal belum tersimpan. Periksa ruang penyimpanan.'),
     [notify],
   )
+  // Tanda yang dibuat selagi arsip dibaca ulang. Tanpa ini hasil bacaan yang lebih lama menimpanya di layar.
+  const [moved] = useState(() => new Map<string, string>()),
+    writing = useRef(new Set<Promise<unknown>>()),
+    edits = useRef<Set<string>[]>([])
+  const recall = useCallback(async () => {
+    const during = new Set<string>()
+    edits.current.push(during)
+    try {
+      await Promise.allSettled([...writing.current])
+      const [local, ids] = await Promise.all([getMarks(db), movedIds(db)])
+      return () => {
+        moved.clear()
+        ids.forEach((to, from) => moved.set(from, to))
+        const now = { ...local }
+        for (const id of during) if (marks.value[id]) now[id] = marks.value[id]
+        // Ditandai tepat sebelum perpindahan ID diketahui: ikut dipindah, di layar dan di penyimpanan.
+        ids.forEach((to, from) => {
+          if (!now[from]) return
+          now[to] = mergeMarks([now[to] ?? {}, now[from]])
+          delete now[from]
+          const tx = db.transaction('marks', 'readwrite')
+          void tx.store.put(now[to], to)
+          void tx.store.delete(from)
+          tx.done.catch(failure)
+        })
+        marks.set(now)
+        edits.current = edits.current.filter((e) => e !== during)
+      }
+    } catch (e) {
+      edits.current = edits.current.filter((x) => x !== during)
+      throw e
+    }
+  }, [db, marks, moved, failure])
   const refresh = useCallback(async () => {
-    const [saved, local, creators] = await Promise.all([
+    const [saved, apply, creators] = await Promise.all([
       db.get('prefs', 'settings'),
-      getMarks(db),
+      recall(),
       db.getAll('channels'),
     ])
     if (source.signal.aborted) return
     setPrefs(saved ?? defaults)
-    marks.set(local)
+    apply()
     setChannels(creators)
     setReady(true)
     setVersion((v) => v + 1)
-  }, [source, db, marks])
+  }, [source, db, recall])
   useEffect(() => {
     refresh().catch(() => {
       setReady(true)
@@ -81,17 +116,25 @@ function useArchive({ source, leave, notify }: SessionProps) {
     })
   }, [refresh, failure])
   const mark = useCallback(
-    (id: string, change: Mark) => {
+    (shown: string, change: Mark) => {
       if (source.signal.aborted) return
-      const prev = marks.value[id],
+      const id = moved.get(shown) ?? shown,
+        prev = marks.value[id],
         next = { ...prev, ...change }
+      if (change.favorite) next.favoriteAt = Date.now()
+      if (change.saved) next.savedAt = Date.now()
+      edits.current.forEach((e) => e.add(id))
       marks.set({ ...marks.value, [id]: next })
-      db.put('marks', next, id).catch(() => {
-        if (marks.value[id] === next) marks.set({ ...marks.value, [id]: prev })
-        failure()
-      })
+      const job = db
+        .put('marks', next, id)
+        .catch(() => {
+          if (marks.value[id] === next) marks.set({ ...marks.value, [id]: prev })
+          failure()
+        })
+        .finally(() => writing.current.delete(job))
+      writing.current.add(job)
     },
-    [db, failure, source, marks],
+    [db, failure, source, marks, moved],
   )
   const [saving, pending] = useState(false)
   const settings = (patch: Partial<Prefs>) => {
@@ -135,9 +178,11 @@ function useArchive({ source, leave, notify }: SessionProps) {
         }, rebuild)
         if (source.signal.aborted) return
         setStatus(result)
-        if (result.added && location.pathname === '/' && channels.length > 0 && !result.limited)
+        if (result.added && location.pathname === '/' && channels.length > 0 && !result.limited) {
+          // Daftar di layar belum diganti, tetapi tandanya sudah mengikuti postingan yang baru.
+          ;(await recall())()
           setFresh(result.added)
-        else {
+        } else {
           if (!isDrive(source) || result.limited || result.added || manual || !channels.length)
             await refresh()
           if (manual)
@@ -161,7 +206,7 @@ function useArchive({ source, leave, notify }: SessionProps) {
         setBusy('')
       }
     },
-    [source, refresh, channels.length, notify, failure],
+    [source, refresh, recall, channels.length, notify, failure],
   )
   useEffect(() => {
     if (!isDrive(source) || !ready) return
@@ -229,8 +274,8 @@ function useArchive({ source, leave, notify }: SessionProps) {
   const memo = memory.current
   // Bagian yang jarang berubah dipisah, supaya puluhan kartu tidak ikut digambar ulang saat sinkronisasi.
   const core = useMemo(
-    () => ({ source, leave, notify, prefs, marks, mark, faces, memory: memo }),
-    [source, leave, notify, prefs, marks, mark, faces, memo],
+    () => ({ source, leave, notify, prefs, marks, moved, mark, faces, memory: memo }),
+    [source, leave, notify, prefs, marks, moved, mark, faces, memo],
   )
   return {
     core,
@@ -283,7 +328,10 @@ export function useSession() {
 export function useCore() {
   return useContext(Core)!
 }
-export const useMark = (id: string) => usePick(useCore().marks, (all) => all[id]) as Mark | undefined
+export function useMark(id: string) {
+  const { marks, moved } = useCore()
+  return usePick(marks, (all) => all[moved.get(id) ?? id]) as Mark | undefined
+}
 export const useMarks = () => usePick(useCore().marks, (all) => all)
 export const useFace = (key: string) => usePick(useCore().faces, (all) => all[key])
 /** False untuk halaman menu yang terpasang tetapi tidak sedang dibuka. */
@@ -395,7 +443,8 @@ export function useRows(filter: Filter, limit = 18, mix?: Mix) {
     () => shelf(source).get(key + limit * saved)?.rows ?? { items: [], loading: true },
   )
   const [pos, setPos] = useState({ key, pages: saved })
-  const pages = pos.key === key ? pos.pages : 1
+  // Koleksi yang bertambah atau berkurang satu tetap sepanjang tadi, jadi posisi gulirnya tidak lompat.
+  const pages = pos.key === key || filter.ids ? pos.pages : 1
   useEffect(() => {
     const ready = shelf(source).get(key + limit * pages)
     if (ready?.version === version) {

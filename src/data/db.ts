@@ -1,5 +1,6 @@
 import { openDB, deleteDB, type DBSchema, type IDBPDatabase } from 'idb'
 import {
+  mergeMarks,
   match,
   normalized,
   searchText,
@@ -113,6 +114,15 @@ export async function allNodes(db: DB) {
     range = IDBKeyRange.lowerBound(keys.at(-1)!, true)
   }
 }
+/** ID lama yang postingannya sudah menyatu dengan postingan lain. */
+export async function movedIds(db: DB) {
+  const tx = db.transaction(['sync', 'posts']),
+    sync = tx.objectStore('sync'),
+    range = IDBKeyRange.bound('alias:', 'alias;', false, true)
+  const [keys, values] = await Promise.all([sync.getAllKeys(range), sync.getAll(range)])
+  const live = await Promise.all(keys.map((k) => tx.objectStore('posts').getKey(String(k).slice(6))))
+  return new Map(keys.flatMap((k, i) => (live[i] ? [] : [[String(k).slice(6), String(values[i])] as const])))
+}
 export async function getMarks(db: DB) {
   const tx = db.transaction('marks')
   const [keys, values] = await Promise.all([tx.store.getAllKeys(), tx.store.getAll()])
@@ -139,12 +149,7 @@ export function channelsFor(posts: Post[]) {
   }
   return [...map.values()]
 }
-export async function replacePosts(
-  db: DB,
-  posts: Post[],
-  aliases: Record<string, string> = {},
-  migrated: Marks = {},
-) {
+export async function replacePosts(db: DB, posts: Post[], aliases: Record<string, string> = {}) {
   const tx = db.transaction(['posts', 'channels', 'marks', 'sync', 'search'], 'readwrite')
   const p = tx.objectStore('posts'),
     c = tx.objectStore('channels')
@@ -179,9 +184,13 @@ export async function replacePosts(
   for (const row of channelsFor(posts)) void c.put(row)
   for (const [old, id] of Object.entries(aliases)) {
     void tx.objectStore('sync').put(id, 'alias:' + old)
-    void tx.objectStore('marks').delete(old)
+    // Dibaca di transaksi yang sama, jadi tanda yang baru dibuat pengguna tidak tertimpa.
+    const marks = tx.objectStore('marks'),
+      from = await marks.get(old)
+    if (!from) continue
+    void marks.put(mergeMarks([(await marks.get(id)) ?? {}, from]), id)
+    void marks.delete(old)
   }
-  for (const [id, m] of Object.entries(migrated)) void tx.objectStore('marks').put(m, id)
   await tx.done
 }
 /** ID terbaru lebih dulu. Filter sederhana cukup membaca kunci indeks. */
@@ -215,6 +224,11 @@ export async function page(db: DB, filter: Filter = {}, after?: Cursor, limit = 
     const found = (await postsByIds(db, [...new Set(filter.ids)]))
       .filter((p) => match(p, filter) && (!from || compare([rank(p), p.id], from) > 0))
       .sort((a, b) => compare([rank(a), a.id], [rank(b), b.id]))
+    if (filter.pinned) {
+      const place = new Map(filter.ids.slice(0, filter.pinned).map((id, i) => [id, i])),
+        at = (p: Post) => place.get(p.id) ?? Infinity
+      found.sort((a, b) => (at(a) === at(b) ? 0 : at(a) - at(b)))
+    }
     const last = found[limit - 1]
     return {
       items: found.slice(0, limit),

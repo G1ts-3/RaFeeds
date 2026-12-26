@@ -201,3 +201,10 @@ Foto dan klip privat kecil dibatasi 8 MiB, dengan batas 2 MiB untuk pratinjau. V
 - `Card` menerima `reel`. Video yang diketuk dibuka di `/lihat/:id` dengan `clips: true`: filter dan urutan sama dengan linimasa, hanya postingan berisi video, dan album dimulai dari video yang diketuk. Halaman daftar yang tidak berisi video dilewati otomatis.
 - Garis di tepi: `innerWidth` membulatkan lebar layar Redmi (392,73 px) menjadi 392, sehingga halaman yang menunggu di samping terlihat 0,73 px. `src/ui/swipe.ts` kini membulatkan ke atas dan memberi jarak 16 px untuk halaman yang menunggu. Diukur dari tangkapan layar sebelum perbaikan: baris tepi kanan Beranda 1.244, tanpa halaman sebelah 34.
 - Halaman `/live/:id` tetap dipakai dari Lanjut menonton.
+
+## Versi 0.12.0 · Koleksi digulir, video utuh, tanda tidak hilang (27 Desember 2026)
+
+- `Library` dan `Continue` memberi `reel` ke `/lihat/:id`. `Filter.pinned` membuat sejumlah `ids` pertama tampil sesuai urutannya. `Mark` mendapat `favoriteAt` dan `savedAt`.
+- Tanda: `refresh()` dulu menimpa tanda di layar dengan bacaan lama bila pengguna menandai di tengahnya. `recall()` menunggu penulisan yang berjalan lalu mempertahankan tanda baru. Penggabungan tanda untuk ID yang berpindah kini dibaca di dalam transaksi `replacePosts`, dan `moved` mengarahkan postingan lama di layar ke ID barunya.
+- Pemeriksaan di Redmi (jumlah saja): 16 favorit, 4 simpanan, tidak ada yang kehilangan postingan.
+- Pemutar memakai `contain` untuk semua media. `cover` hanya lewat tombol Penuhi layar.

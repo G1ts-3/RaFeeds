@@ -616,12 +616,19 @@ export function Continue({ compact = false }: { compact?: boolean }) {
   const list = items
     .filter((p) => resume(p, marks[p.id]))
     .sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id))
+  const queue = list.map((p) => p.id),
+    reel: Reel = {
+      filter: { ids: queue, pinned: queue.length },
+      count: 18,
+      title: 'Lanjut menonton',
+      clips: true,
+    }
   return list.length ? (
     <section className="continue">
       <h2>Lanjut menonton</h2>
       <div className="strip">
         {list.slice(0, compact ? 1 : 18).map((p) => (
-          <Link key={p.id} to={'/live/' + p.id}>
+          <Link key={p.id} to={'/lihat/' + p.id} state={{ id: p.id, reel }}>
             <Picture post={p} tile />
             <b>{p.caption || p.channel.name}</b>
             <small>Lanjut {fmt(resume(p, marks[p.id]))}</small>

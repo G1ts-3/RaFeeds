@@ -19,7 +19,7 @@ Jika deret Story kosong, angkat postingan pertama. Di layar sempit pendekkan han
 
 ## Video · 360 × 800
 
-- Kanvas memakai area tersedia. Klip 9:16 boleh mengisi area selama crop aman. Beri pilihan **Pas di layar**. Default untuk landscape dan rekaman panjang adalah `contain` dengan letterbox gelap.
+- Kanvas memakai area tersedia. Semua video dan Story tampil utuh (`contain`) dengan letterbox gelap, sesuai permintaan pemilik 27 Desember 2026. Beri pilihan **Penuhi layar**.
 - Sudut atas menampilkan **Kembali** dan **Video**. Di kanan bawah susun avatar, hati, simpan dan suara dengan area sentuh 48 px. Pastikan kontrol sistem tidak menimpanya.
 - Kiri bawah memuat `@nara.clip`, baris “TikTok · 11 Des” dan caption pendek. Sisakan 72 px di sisi kanan. Saat caption diperluas, jeda video dan buka sheet yang bisa ditutup.
 - Tepat di atas batas bawah ada scrubber dengan hit area 44 px dan garis visual 3 px. Jangan menangkap gesture swipe ketika pengguna sedang seek.

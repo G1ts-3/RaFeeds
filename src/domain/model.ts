@@ -46,6 +46,9 @@ export interface Post {
 export interface Mark {
   favorite?: boolean
   saved?: boolean
+  /** Kapan ditandai, untuk urutan di Koleksi. */
+  favoriteAt?: number
+  savedAt?: number
   seen?: number
   slide?: number
   progress?: { id: string; version: string; time: number; duration: number; updated: number }
@@ -74,6 +77,8 @@ export type Filter = {
   to?: string
   channels?: string[]
   ids?: string[]
+  /** Sebanyak ini `ids` pertama tampil sesuai urutannya. Sisanya menurut tanggal arsip. */
+  pinned?: number
 }
 export const video = (a: Asset) => a.mime.startsWith('video/')
 export const typeOf = (p: Post) =>
@@ -132,6 +137,8 @@ export function mergeMarks(list: Mark[]): Mark {
   return {
     favorite: list.some((m) => m.favorite),
     saved: list.some((m) => m.saved),
+    favoriteAt: Math.max(0, ...list.map((m) => m.favoriteAt ?? 0)) || undefined,
+    savedAt: Math.max(0, ...list.map((m) => m.savedAt ?? 0)) || undefined,
     seen: Math.max(0, ...list.map((m) => m.seen ?? 0)),
     progress: best?.progress,
     slide: best?.slide,

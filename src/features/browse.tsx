@@ -376,9 +376,16 @@ export function Library() {
     [tab, setTab] = useRemember('tab', 0),
     [confirm, setConfirm] = useState(false)
   const field = (['favorite', 'saved', 'seen'] as const)[tab]
-  const ids = Object.keys(marks).filter((id) => marks[id][field])
-  const rows = useRows({ ids }),
-    items = tab === 2 ? [...rows.items].sort((a, b) => marks[b.id].seen! - marks[a.id].seen!) : rows.items
+  // Yang terakhir ditandai atau dibuka tampil paling atas. Tanda lama belum mencatat waktunya.
+  const when = (['favoriteAt', 'savedAt', 'seen'] as const)[tab],
+    timed: string[] = [],
+    rest: string[] = []
+  for (const id of Object.keys(marks)) if (marks[id][field]) (marks[id][when] ? timed : rest).push(id)
+  timed.sort((a, b) => marks[b][when]! - marks[a][when]!)
+  const filter = { ids: [...timed, ...rest], pinned: timed.length },
+    rows = useRows(filter),
+    items = rows.items
+  const reel = { filter, count: rows.count, title: 'Koleksi' }
   return (
     <>
       <Header title="Koleksi" />
@@ -398,7 +405,7 @@ export function Library() {
         </button>
       )}
       {items.length > 0 ? (
-        <Grid items={items} />
+        <Grid items={items} reel={reel} />
       ) : (
         !rows.loading && (
           <Empty>

@@ -583,3 +583,93 @@ test('F16 · video dari Beranda digulir tanpa pindah menu, tepi layar bersih', a
   await expect(page).toHaveURL(/4173\/$/)
   expect(await order()).toEqual(before)
 })
+test('F17 · Koleksi mengikuti tanda, digulir, video utuh', async ({ page, context, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Injeksi sentuhan menggunakan CDP Chromium.')
+  // Pembacaan ulang arsip dibuat lambat setelah tandanya terbaca, untuk menguji tanda yang dibuat di tengahnya.
+  await page.addInitScript(() => {
+    const read = IDBObjectStore.prototype.getAll
+    IDBObjectStore.prototype.getAll = function (...args) {
+      const req = read.apply(this, args)
+      if (this.name === 'channels' && (window as unknown as { lambat?: boolean }).lambat) {
+        const add = req.addEventListener.bind(req)
+        req.addEventListener = (type: string, f: unknown) =>
+          add(type, (e: Event) => setTimeout(() => (f as (e: Event) => void)(e), 2500))
+      }
+      return req
+    }
+  })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Coba demo' }).tap()
+  const heart = (id: string) => page.locator(`main[data-at=on] [data-post=${id}] [aria-label=Favorit]`)
+  const tiles = () =>
+    page
+      .locator('main[data-at=on] .tile')
+      .evaluateAll((all) => all.map((t) => t.getAttribute('data-tile')).join())
+  const go = async (name: string) => {
+    await page.getByRole('link', { name, exact: true }).tap()
+    await page.waitForTimeout(450)
+  }
+  // Yang terakhir ditandai selalu paling atas, apa pun tanggal arsipnya.
+  for (const [x, y] of [
+    ['C', 'G'],
+    ['G', 'C'],
+  ]) {
+    await heart(x).tap()
+    await heart(y).tap()
+    await go('Koleksi')
+    await expect.poll(tiles).toBe(y + ',' + x)
+    await go('Beranda')
+    await heart(x).tap()
+    await heart(y).tap()
+  }
+  await go('Koleksi')
+  await expect.poll(tiles).toBe('')
+  await go('Beranda')
+  await heart('C').tap()
+  await heart('G').tap()
+  await go('Koleksi')
+  await page.locator('main[data-at=on] [data-tile=G]').tap()
+  await expect(page).toHaveURL(/lihat\/G$/)
+  const on = page.locator('main[data-at=on] .panel.on'),
+    v = page.locator('video')
+  await expect(on.locator('h2')).toHaveText('Koleksi')
+  await expect.poll(() => v.evaluate((el: HTMLVideoElement) => el.currentTime)).toBeGreaterThan(0)
+  const text = await on.locator('.copy').innerText()
+  const cdp = await context.newCDPSession(page)
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 190, y: 600 }] })
+  for (let i = 1; i <= 6; i++) {
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchMove',
+      touchPoints: [{ x: 190, y: 600 - i * 50 }],
+    })
+    await page.waitForTimeout(16)
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await expect(on.locator('.copy')).not.toHaveText(text, { useInnerText: true })
+  await expect.poll(() => v.evaluate((el: HTMLVideoElement) => el.currentTime)).toBeGreaterThan(0)
+  // Video utuh sejak awal, dan bisa diminta memenuhi layar.
+  await expect(v).toHaveCSS('object-fit', 'contain')
+  await on.getByRole('button', { name: 'Penuhi layar' }).tap()
+  await expect(v).toHaveCSS('object-fit', 'cover')
+  await on.getByRole('button', { name: 'Pas di layar' }).tap()
+  await expect(v).toHaveCSS('object-fit', 'contain')
+  await on.getByRole('button', { name: 'Favorit' }).tap()
+  await page.goBack()
+  await expect.poll(tiles).toBe('G')
+  // Tanda yang dibuat saat arsip sedang dibaca ulang tidak hilang.
+  await go('Beranda')
+  await page.getByRole('link', { name: 'Pengaturan akun' }).tap()
+  await page
+    .getByRole('link', { name: /Sumber/ })
+    .first()
+    .tap()
+  await page.evaluate(() => ((window as unknown as { lambat: boolean }).lambat = true))
+  await page.getByRole('button', { name: 'Periksa pembaruan' }).tap()
+  await page.goBack()
+  await page.goBack()
+  await heart('A').tap()
+  await expect(page.getByText('Arsip sudah mutakhir.')).toBeVisible()
+  await expect(heart('A')).toHaveAttribute('aria-pressed', 'true')
+  await go('Koleksi')
+  await expect.poll(tiles).toBe('A,G')
+})

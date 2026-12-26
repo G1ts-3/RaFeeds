@@ -1,4 +1,4 @@
-import { type Asset, type Scope, mergeMarks, type Marks } from '../domain/model'
+import { type Asset, type Scope } from '../domain/model'
 import {
   assembleSoftly,
   folder,
@@ -8,7 +8,7 @@ import {
   type NodeRow,
   type RouteMap,
 } from '../domain/importer'
-import { allNodes, closeDB, database, getMarks, replacePosts, type Source } from './db'
+import { allNodes, closeDB, database, replacePosts, type Source } from './db'
 import { ApiError, scan, type Reader } from '../sync/scan'
 import { boundedBytes, byteCount, maxMedia, sniff, validateRange } from '../media/limits'
 export const permission = 'https://www.googleapis.com/auth/drive.file'
@@ -243,14 +243,8 @@ export async function drive(
     const routes = new Map((await db.get('sync', 'routes')) as RouteMap | undefined)
     const { posts, aliases, review } = await assembleSoftly(result.nodes, routes)
     const old = new Set(await db.getAllKeys('posts'))
-    const marks = await getMarks(db),
-      migrated: Marks = {}
-    for (const [from, to] of Object.entries(aliases))
-      if (marks[from]) migrated[to] = mergeMarks([migrated[to] ?? marks[to] ?? {}, marks[from]])
-    signal.throwIfAborted()
-    if (current !== revision) throw Error('Pilihan sumber berubah.')
     await db.put('sync', routes, 'routes')
-    await replacePosts(db, posts, aliases, migrated)
+    await replacePosts(db, posts, aliases)
     await db.put('sync', indexVersion, 'built')
     active = new Map(result.nodes.map((n) => [n.id, n]))
     src.review = review.map((id) => active.get(id)?.name ?? 'Berkas tak dikenal')

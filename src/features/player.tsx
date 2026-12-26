@@ -202,10 +202,15 @@ function Slide({
   own,
   album,
   tidy,
+  fill,
+  setFill,
 }: {
   p: Post
   /** Menyembunyikan tombol dan keterangan. */
   tidy: () => void
+  /** Video memenuhi layar dengan tepi terpotong. */
+  fill: boolean
+  setFill: (v: boolean) => void
   title?: string
   /** Dibuka dari profil pemilik postingan ini. */
   own?: boolean
@@ -240,8 +245,7 @@ function Slide({
   const [requested, request] = useState(!prefs.saver && !reduced),
     [paused, pause] = useState(!requested)
   const [held, hold] = useState(false),
-    [hidden, hide] = useState(document.hidden),
-    [contain, fit] = useState(false)
+    [hidden, hide] = useState(document.hidden)
   const [caption, expand] = useState(false),
     [time, seek] = useState(0),
     [duration, setDuration] = useState(a.duration || 6)
@@ -395,7 +399,8 @@ function Slide({
     else setZoom((x || innerWidth / 2) + 'px ' + (y || innerHeight / 2) + 'px')
   }
   const label = paused ? 'Putar' : 'Jeda'
-  const fitted = contain || (!story && (flat || !isVideo)) || Number(a.width) > Number(a.height)
+  // Seluruh gambar terlihat. Memenuhi layar dengan memotong tepi hanya bila diminta.
+  const fitted = story || !fill || !isVideo
   return (
     <>
       <div
@@ -536,10 +541,10 @@ function Slide({
                 {isVideo && (
                   <button
                     className="icon"
-                    aria-label={contain ? 'Penuhi layar' : 'Pas di layar'}
-                    onClick={() => fit(!contain)}
+                    aria-label={fill ? 'Pas di layar' : 'Penuhi layar'}
+                    onClick={() => setFill(!fill)}
                   >
-                    {contain ? <Maximize /> : <Minimize />}
+                    {fill ? <Minimize /> : <Maximize />}
                   </button>
                 )}
               </div>
@@ -802,6 +807,7 @@ function Playlist({
   const back = useBack(),
     [index, setIndex] = useRemember('index', first),
     [clean, setClean] = useState(false),
+    [fill, setFill] = useState(false),
     muted = useMuted()
   const select = useCallback(
     (i: number) => {
@@ -855,6 +861,8 @@ function Playlist({
               muted={muted}
               setMuted={setMuted}
               tidy={() => setClean(true)}
+              fill={fill}
+              setFill={setFill}
               next={next}
               prev={prev}
               hasPrev={i > 0}
@@ -912,7 +920,9 @@ function Clips({ first, from }: { first?: string; from?: number }) {
 function ReelPlayer({ id, reel, from, slide }: { id: string; reel?: Reel; from?: number; slide?: number }) {
   const back = useBack(),
     single = usePost(reel ? undefined : id),
-    { channels } = useSession(),
+    { channels, marks } = useSession(),
+    // Album dilanjutkan dari isi yang terakhir dilihat.
+    [begin] = useState(() => slide ?? marks.value[id]?.slide ?? 0),
     [size] = useState(reel?.count),
     owner = single.post?.channel.id,
     filter = reel?.filter ?? { channels: owner ? [owner] : [], type: '' }
@@ -951,7 +961,7 @@ function ReelPlayer({ id, reel, from, slide }: { id: string; reel?: Reel; from?:
       own={!reel?.title}
       more={rows.next}
       loaded={rows.items.length}
-      slide={slide}
+      slide={begin}
       clips={clips}
     />
   )

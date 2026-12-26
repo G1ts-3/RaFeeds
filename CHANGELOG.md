@@ -1,5 +1,17 @@
 # Catatan perubahan
 
+## v0.12.0
+
+### Ditambahkan
+- Postingan di Koleksi dibuka di pemutar gulir. Video langsung berputar, dan geser ke atas melanjutkan ke isi Koleksi berikutnya. **Lanjut menonton** memakai cara yang sama dan mulai dari posisi terakhir.
+
+### Diubah
+- Video dan Story tampil utuh, tidak lagi dipotong untuk memenuhi layar. Tombol **Penuhi layar** tersedia di pemutar, dan pilihannya berlaku juga untuk video berikutnya selama pemutar terbuka.
+- Favorit, Tersimpan dan Riwayat diurutkan dari yang terakhir ditandai atau dibuka. Tanda dari versi lama belum mencatat waktunya, jadi tampil di bawahnya menurut tanggal arsip.
+
+### Diperbaiki
+- Favorit atau simpanan yang dibuat saat arsip sedang diperbarui tidak lagi hilang dari layar atau dari Koleksi.
+
 ## v0.11.1
 
 ### Diubah

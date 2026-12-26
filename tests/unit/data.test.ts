@@ -2,7 +2,7 @@ import { shuffle } from '../../src/features/queue'
 import 'fake-indexeddb/auto'
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { openDB } from 'idb'
-import { channelsFor, database, namespace, replacePosts, page, closeDB } from '../../src/data/db'
+import { channelsFor, database, movedIds, namespace, replacePosts, page, closeDB } from '../../src/data/db'
 import { fixture } from '../../src/data/demo'
 import { resume, match, mergeMarks, storyRings, type Post, type Scope } from '../../src/domain/model'
 import {
@@ -324,6 +324,26 @@ describe('D01 D02 S02 · aturan impor', () => {
     expect((await db.getAllKeys('posts')).sort()).toEqual(ids)
     expect((await db.getAll('search')).map((r) => r.id).sort()).toEqual(ids)
     expect((await db.getAll('posts')).filter((p) => p.caption === 'baru')).toHaveLength(5)
+    db.close()
+  })
+  it('tanda pindah bersama postingan yang digabung, urutan Koleksi mengikuti waktu ditandai', async () => {
+    const db = await database(scope('tanda'))
+    const { posts } = assemble(Array.from({ length: 5 }, (_, i) => row('f' + i)))
+    await replacePosts(db, posts)
+    const [a, b] = posts
+    await db.put('marks', { favorite: true, favoriteAt: 5 }, a.id)
+    await db.put('marks', { saved: true, seen: 9 }, b.id)
+    await replacePosts(db, posts.slice(1), { [a.id]: b.id })
+    expect(await db.get('marks', a.id)).toBeUndefined()
+    expect(await db.get('marks', b.id)).toMatchObject({ favorite: true, favoriteAt: 5, saved: true, seen: 9 })
+    expect([...(await movedIds(db))]).toEqual([[a.id, b.id]])
+    // Alias lama yang postingannya ada lagi tidak dipakai.
+    await replacePosts(db, posts)
+    expect((await movedIds(db)).size).toBe(0)
+    const dated = (await page(db, { ids: posts.map((p) => p.id) })).items.map((p) => p.id),
+      ids = [dated[4], dated[2], dated[3], dated[1], dated[0]]
+    const kept = (await page(db, { ids, pinned: 2 }, undefined, 4)).items.map((p) => p.id)
+    expect(kept).toEqual([dated[4], dated[2], dated[0], dated[1]])
     db.close()
   })
   it('tolak parent, ruang dan tipe yang bertentangan', () => {
