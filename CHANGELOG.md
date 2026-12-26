@@ -1,5 +1,15 @@
 # Catatan perubahan
 
+## v0.10.0
+
+### Ditambahkan
+- File yang kamu unggah sendiri ke folder RaKeepsake lewat aplikasi atau situs Google Drive bisa ikut tampil. Buka **Pengaturan → Sumber**, lalu ketuk **Izinkan baca unggahan manual**.
+- Izin barunya hanya untuk membaca, tetapi mencakup semua file di Drive. RaFeeds tetap hanya menampilkan dan menyimpan isi folder RaKeepsake. Kalau izinnya ditolak, arsip yang sekarang tetap bisa dibuka seperti biasa.
+
+### Diubah
+- Sambungan baru meminta izin baca itu sejak awal. Bila tidak disetujui, tersedia pilihan izin terbatas.
+- Folder bernama RaKeepsake yang dibagikan orang lain tidak dipakai sebagai sumber.
+
 ## v0.9.0
 
 ### Ditambahkan

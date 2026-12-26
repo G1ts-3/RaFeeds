@@ -27,6 +27,8 @@ Lakukan dengan materi uji yang sah. Catat jumlah dan status anonim. ID, nama pri
 
 Terbukti pada 26 Desember 2026: file yang diunggah pengguna sendiri lewat aplikasi Drive ke folder RaKeepsake menghasilkan 404 dengan `drive.file`.
 
+Pada tanggal yang sama pemilik menyetujui `drive.readonly` untuk aplikasi Android. Pengguna lama menaikkannya sendiri lewat tombol di halaman Sumber. Versi web tetap `drive.file`.
+
 Jangan otomatis menaikkan izin. `drive.metadata.readonly` saja tidak cukup untuk pemutaran file. Jangan tambahkan scope Drive penuh. Filter root di aplikasi membatasi apa yang diproses. Izin OAuth di sisi Google tetap mengikuti scope yang diberikan.
 
 ## Alur aplikasi web

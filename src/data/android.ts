@@ -4,9 +4,13 @@ export type Connection = {
   status: 'ok' | 'consent' | 'cancelled' | 'unregistered' | 'network' | 'error'
   sha1?: string
   code?: number
+  /** Izin mencakup semua file Drive (hanya baca), bukan hanya unggahan RaKeepsake. */
+  wide?: boolean
 }
-/** silent: tanpa dialog. ask: tampilkan izin bila perlu. switch: pilih akun lain. */
-export async function connectAndroid(mode: 'silent' | 'ask' | 'switch'): Promise<Connection> {
+/** silent: tanpa dialog. ask: tampilkan izin bila perlu. switch: pilih akun lain. widen: tambah izin baca semua file. file: izin terbatas. */
+export async function connectAndroid(
+  mode: 'silent' | 'ask' | 'switch' | 'widen' | 'file',
+): Promise<Connection> {
   const response = await fetch('/auth/connect?mode=' + mode, { cache: 'no-store' })
   if (!response.ok) return { status: 'error', code: response.status }
   return (await response.json()) as Connection

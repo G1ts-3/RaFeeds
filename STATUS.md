@@ -174,8 +174,16 @@ Belum diuji langsung di Samsung A15 atau Android 15.
 - Penyebab unggahan manual tidak muncul sudah dibuktikan: Drive menjawab 404 ke RaFeeds untuk file unggahan manual dan 200 untuk file RaKeepsake di folder yang sama. Ini batas izin `drive.file`. Menaikkan izin ke `drive.readonly` menunggu keputusan pemilik dan perubahan di Google Cloud Console.
 - Belum diuji: Samsung A15 (Android 15), E2E WebKit, dan pemasangan pembaruan dari dalam aplikasi.
 
+## Versi 0.10.0 · izin baca untuk unggahan manual (26 Desember 2026)
+
+- Pemilik menyetujui `drive.readonly` di aplikasi Android. `DriveGate.java`: mode `widen` menambah izin untuk akun yang sama, `file` memakai izin lama, `ask` dan `switch` langsung meminta izin baca. Pilihan disimpan di preferensi `wide`, jadi pemasangan lama tetap memakai `drive.file` sampai tombolnya diketuk. Versi web tetap `drive.file`.
+- `drive.ts`: saat cakupan izin berubah, folder dibaca ulang sekali. Daftar perubahan Drive tidak menyebut file lama yang baru boleh dibaca. Pencarian folder dibatasi ke milik akun sendiri.
+- Hasil: 28 unit, E2E Chromium, RangeStream dan pemeriksaan bundel aplikasi lulus. Skenario izin ditolak dan diberikan diuji dengan Drive tiruan.
+- Pemeriksaan bundel untuk v0.9.0 sebenarnya berhenti di tengah dan terlewat. Penyebabnya skrip uji (navigasi tiruan tanpa kunci), bukan aplikasi. Setelah skrip dibetulkan semuanya lulus.
+- Belum diuji: layar persetujuan Google yang asli, yang harus dijalankan pemilik. Samsung A15 (Android 15), E2E WebKit, dan pemasangan pembaruan dari dalam aplikasi juga belum.
+
 ## Pekerjaan lanjutan
 
-Konfigurasi Drive hanya melalui `.env.local` sesuai [panduan setup](docs/13-SETUP-RILIS.md). Scope awal drive.file tidak dinaikkan otomatis. Gunakan folder Kreator yang sudah ditinjau. Folder campuran dan Ruang Oshi tidak didukung. File tanpa bukti kanal ditampilkan dalam daftar tinjauan. Perbaikan pemetaan file tak dikenal secara manual masih terbatas. Cakupan perubahan Drive, konflik metadata lanjutan, pemulihan posisi setelah otorisasi ulang, dan pembaruan bertahap pada arsip besar masih perlu validasi.
+Konfigurasi Drive hanya melalui `.env.local` sesuai [panduan setup](docs/13-SETUP-RILIS.md). Scope web tetap drive.file. Di Android, izin baca penuh baru dipakai setelah disetujui pengguna. Gunakan folder Kreator yang sudah ditinjau. Folder campuran dan Ruang Oshi tidak didukung. File tanpa bukti kanal ditampilkan dalam daftar tinjauan. Perbaikan pemetaan file tak dikenal secara manual masih terbatas. Cakupan perubahan Drive, konflik metadata lanjutan, pemulihan posisi setelah otorisasi ulang, dan pembaruan bertahap pada arsip besar masih perlu validasi.
 
 Foto dan klip privat kecil dibatasi 8 MiB, dengan batas 2 MiB untuk pratinjau. Video besar atau ukuran tak diketahui tidak diunduh seluruhnya. Jalur internal khusus streaming privat belum tersedia. Shell dan gambar demo dapat digunakan offline setelah precache selesai, sedangkan video memerlukan koneksi ke server lokal. Belum ada publikasi, perubahan APK, penulisan file Drive, kredensial atau data pengguna nyata.

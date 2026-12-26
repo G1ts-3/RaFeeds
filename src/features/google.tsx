@@ -2,7 +2,7 @@ import { useEffect, useState, useRef } from 'react'
 import { useNavigate } from 'react-router'
 import { drive, permission, type Drive } from '../data/drive'
 import { validId } from '../domain/importer'
-import { connectAndroid, connectionMessage, type Connection } from '../data/android'
+import { androidApp, connectAndroid, connectionMessage, type Connection } from '../data/android'
 import { useSession } from '../app/session'
 type Token = { access_token?: string; scope?: string; expires_in: number; error?: string }
 type Pick = { action: string; docs?: { id: string }[] }
@@ -148,6 +148,43 @@ export function Sources() {
   const { source, sync, busy, status, channels, notify, refresh, leave } = useSession(),
     s = source as Drive
   const nav = useNavigate()
+  const [wide, setWide] = useState(s.wide),
+    [asking, ask] = useState(false)
+  useEffect(() => {
+    if (!androidApp) return
+    connectAndroid('silent')
+      .then((c) => c.status === 'ok' && setWide(!!c.wide))
+      .catch(() => {})
+  }, [])
+  async function widen() {
+    ask(true)
+    try {
+      const c = await connectAndroid('widen')
+      if (s.signal.aborted) return
+      if (c.status === 'ok' && c.wide) {
+        // Akun lain yang terpilih di layar Google tidak boleh mengisi arsip ini.
+        if (!(await s.verify())) {
+          window.dispatchEvent(new Event('rafeeds:expired'))
+          return
+        }
+        s.wide = true
+        setWide(true)
+        notify('Izin diberikan. Folder RaKeepsake dibaca ulang.')
+        void sync(true)
+      } else
+        notify(
+          c.status === 'cancelled'
+            ? 'Izin belum diberikan. Arsip yang sekarang tetap bisa dibuka.'
+            : c.status === 'network'
+              ? connectionMessage(c)
+              : 'Google belum memberi izin' + (c.code ? ' (kode ' + c.code + ').' : '.'),
+        )
+    } catch {
+      notify('Google tidak terjangkau. Coba lagi.')
+    } finally {
+      ask(false)
+    }
+  }
   const count = channels.reduce((n, c) => n + c.count, 0)
   async function choose() {
     try {
@@ -193,10 +230,23 @@ export function Sources() {
         Ganti akun Google
       </button>
       {status?.limited && <p>Beberapa file belum bisa dibaca. Coba bangun ulang indeks lokal.</p>}
-      <p>
-        File yang kamu unggah sendiri lewat aplikasi atau situs Drive belum bisa dibaca. Google hanya membuka
-        file yang diunggah lewat RaKeepsake untuk RaFeeds.
-      </p>
+      {!wide && (
+        <p>
+          File yang kamu unggah sendiri lewat aplikasi atau situs Drive belum bisa dibaca. Google hanya
+          membuka file yang diunggah lewat RaKeepsake untuk RaFeeds.
+        </p>
+      )}
+      {androidApp && wide === false && (
+        <>
+          <button className="primary" disabled={!!busy || asking} onClick={widen}>
+            {asking ? 'Menunggu Google…' : 'Izinkan baca unggahan manual'}
+          </button>
+          <p>
+            Google akan meminta izin melihat semua file Drive. RaFeeds hanya membaca, dan hanya menampilkan
+            isi folder RaKeepsake.
+          </p>
+        </>
+      )}
       {s.review.length > 0 && (
         <details>
           <summary>Tinjau file ({s.review.length})</summary>
@@ -222,13 +272,15 @@ export function AndroidLogin({
 }) {
   const [busy, wait] = useState(false),
     [result, set] = useState(initial)
-  async function login() {
+  async function login(limited = false) {
     wait(true)
     set(undefined)
     try {
-      const c = await connectAndroid(switching ? 'switch' : 'ask')
+      const c = await connectAndroid(limited ? 'file' : switching ? 'switch' : 'ask')
       if (c.status === 'ok') {
-        connect(await drive(null))
+        const next = await drive(null)
+        next.wide = c.wide
+        connect(next)
         return
       }
       set(c)
@@ -241,7 +293,7 @@ export function AndroidLogin({
     <>
       <p>
         Pilih akun Google yang dipakai RaKeepsake. Isi folder RaKeepsake langsung muncul di Beranda. Aplikasi
-        hanya membaca arsip.
+        hanya membaca folder itu, walau Google menyebut izinnya mencakup semua file Drive.
       </p>
       {result && result.status !== 'consent' && <p role="alert">{connectionMessage(result)}</p>}
       {result?.sha1 && (
@@ -251,9 +303,14 @@ export function AndroidLogin({
           SHA-1: {result.sha1}
         </p>
       )}
-      <button disabled={busy} className="primary" onClick={login}>
+      <button disabled={busy} className="primary" onClick={() => login()}>
         {busy ? 'Menyambungkan…' : 'Lanjutkan dengan Google'}
       </button>
+      {result && ['cancelled', 'error'].includes(result.status) && (
+        <button disabled={busy} className="action" onClick={() => login(true)}>
+          Pakai izin terbatas, tanpa unggahan manual
+        </button>
+      )}
     </>
   )
 }

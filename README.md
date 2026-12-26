@@ -7,7 +7,7 @@
 <a href="https://github.com/G1ts-3/RaFeeds/releases/latest"><img src="assets/download.gif" alt="Unduh RaFeeds" width="420"></a>
 
 ![Android](https://img.shields.io/badge/ANDROID-8.0%2B-75E2BF?style=flat-square&labelColor=101315)
-![Versi](https://img.shields.io/badge/VERSI-0.9.0-FFC85A?style=flat-square&labelColor=101315)
+![Versi](https://img.shields.io/badge/VERSI-0.10.0-FFC85A?style=flat-square&labelColor=101315)
 ![React](https://img.shields.io/badge/REACT-19%20%2F%20TYPESCRIPT-7CC4FF?style=flat-square&labelColor=101315)
 ![Drive](https://img.shields.io/badge/GOOGLE%20DRIVE-HANYA%20DIBACA-FF9CC8?style=flat-square&labelColor=101315)
 
@@ -97,6 +97,7 @@ Belum punya arsip? Pilih **Coba demo** untuk melihat aplikasinya tanpa akun Goog
 ## 🔒 Privasi
 
 - RaFeeds hanya membaca Drive. Aplikasi tidak menghapus, memindah, mengunggah, atau membagikan file.
+- Izin Google yang diminta adalah membaca semua file Drive, supaya unggahan manual ikut terbaca. Yang ditampilkan dan disimpan hanya isi folder RaKeepsake. Izin terbatas untuk unggahan RaKeepsake saja juga tersedia.
 - Tidak ada server RaFeeds. Favorit, riwayat, dan daftar arsip disimpan di HP.
 - Token Google hanya ada di memori bagian Android dan tidak pernah masuk ke halaman web di dalam aplikasi.
 - Halaman Pengaturan menanyakan versi terbaru ke GitHub, tanpa mengirim data akun.

@@ -52,7 +52,10 @@ final class DriveGate {
     private volatile int turn;
     private volatile String loading;
     private static final String API = "https://www.googleapis.com/drive/v3/";
-    private static final String SCOPE = "https://www.googleapis.com/auth/drive.file";
+    /** Hanya file yang diunggah lewat RaKeepsake. */
+    private static final String FILE = "https://www.googleapis.com/auth/drive.file";
+    /** Membaca semua file, termasuk unggahan manual. Tidak bisa mengubah apa pun. */
+    private static final String READ = "https://www.googleapis.com/auth/drive.readonly";
     private final Activity activity;
     private final AuthorizationClient client;
     private final SharedPreferences prefs;
@@ -77,15 +80,17 @@ final class DriveGate {
         answers.offer(data == null ? new Intent() : data);
     }
 
-    /** Memblokir thread latar. mode: silent, ask, atau switch. */
+    /** Memblokir thread latar. mode: silent, ask, switch, widen (tambah izin baca), atau file (izin lama). */
     synchronized JSONObject connect(String mode) {
         try {
             // Setelah keluar, akun lama tidak disambungkan lagi tanpa tindakan pengguna.
             if ("silent".equals(mode) && !prefs.contains("account")) return status("consent");
-            if ("silent".equals(mode) && token != null) return status("ok");
-            AuthorizationResult result = authorize("switch".equals(mode));
+            boolean silent = "silent".equals(mode), wide = silent ? prefs.getBoolean("wide", false) : !"file".equals(mode);
+            if (silent && token != null) return status("ok").put("wide", wide);
+            String scope = wide ? READ : FILE;
+            AuthorizationResult result = authorize("switch".equals(mode), scope);
             if (result.hasResolution()) {
-                if ("silent".equals(mode)) return status("consent");
+                if (silent) return status("consent");
                 PendingIntent pending = result.getPendingIntent();
                 if (pending == null) return status("error");
                 answers.clear();
@@ -98,17 +103,22 @@ final class DriveGate {
                 if (data == null || data.getExtras() == null) return status("cancelled").put("sha1", sha1());
                 result = client.getAuthorizationResultFromIntent(data);
             }
-            if (result.getAccessToken() == null || !result.getGrantedScopes().contains(SCOPE)) {
+            if (result.getAccessToken() == null || !result.getGrantedScopes().contains(scope)) {
                 return status("cancelled");
             }
+            String before = token;
             token = result.getAccessToken();
             HttpURLConnection c = get("about?fields=user(emailAddress)", null);
             try {
-                if (c.getResponseCode() != 200) return status("error").put("code", c.getResponseCode());
+                if (c.getResponseCode() != 200) {
+                    // Izin tambahan yang gagal tidak memutus sambungan yang sudah berjalan.
+                    if ("widen".equals(mode)) token = before;
+                    return status("error").put("code", c.getResponseCode());
+                }
                 String email = new JSONObject(text(c.getInputStream())).getJSONObject("user").optString("emailAddress");
-                prefs.edit().putString("account", email).apply();
+                prefs.edit().putString("account", email).putBoolean("wide", wide).apply();
             } finally { c.disconnect(); }
-            return status("ok");
+            return status("ok").put("wide", wide);
         } catch (ExecutionException e) {
             return failed(e.getCause());
         } catch (InterruptedException | TimeoutException | IOException e) {
@@ -127,10 +137,10 @@ final class DriveGate {
         if (old != null) client.clearToken(ClearTokenRequest.builder().setToken(old).build());
     }
 
-    private AuthorizationResult authorize(boolean pick)
+    private AuthorizationResult authorize(boolean pick, String scope)
             throws ExecutionException, InterruptedException, TimeoutException {
         AuthorizationRequest.Builder b = AuthorizationRequest.builder()
-            .setRequestedScopes(Collections.singletonList(new Scope(SCOPE)));
+            .setRequestedScopes(Collections.singletonList(new Scope(scope)));
         String email = prefs.getString("account", "");
         if (pick) b.setPrompt(AuthorizationRequest.Prompt.SELECT_ACCOUNT);
         else if (!email.isEmpty()) b.setAccount(new Account(email, "com.google"));
@@ -201,7 +211,7 @@ final class DriveGate {
         if (!old.equals(token)) return true;
         try {
             Tasks.await(client.clearToken(ClearTokenRequest.builder().setToken(old).build()), 15, TimeUnit.SECONDS);
-            AuthorizationResult r = authorize(false);
+            AuthorizationResult r = authorize(false, prefs.getBoolean("wide", false) ? READ : FILE);
             if (r.hasResolution() || r.getAccessToken() == null) return false;
             token = r.getAccessToken();
             return true;

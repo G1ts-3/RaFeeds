@@ -125,6 +125,8 @@ export interface Drive extends Source {
   api: Reader
   roots: string[]
   review: string[]
+  /** Android: izin baca mencakup semua file. Undefined berarti belum diketahui. */
+  wide?: boolean
   select: (ids: string[]) => Promise<void>
   discover: () => Promise<string[]>
   pick: () => Promise<string[]>
@@ -220,10 +222,18 @@ export async function drive(
   }
   async function sync(progress: (n: number) => void, rebuild = false) {
     await warm()
+    // Catatan perubahan Drive tidak menyebut file lama yang baru boleh dibaca, jadi semuanya dibaca ulang.
+    const wide = src.wide,
+      shifted = wide !== undefined && wide !== !!(await db.get('sync', 'wide'))
+    if (shifted) {
+      located = false
+      rebuild = true
+    }
     await locate()
     const current = revision
     if (!src.roots.length) return { added: 0, missing: true }
     const result = await scan(db, api, src.roots, signal, progress, rebuild)
+    if (shifted) await db.put('sync', wide, 'wide')
     // Folder yang hilang atau dibuat ulang dicari lagi pada sinkronisasi berikutnya.
     if (result.limited) located = false
     if (result.unchanged && active.size && (await db.get('sync', 'built')) === indexVersion)
@@ -265,7 +275,8 @@ export async function drive(
       for (let i = 0; i < 5; i++) {
         const res = (await (
           await request('files', {
-            q: "name='RaKeepsake' and mimeType='" + folder + "' and trashed=false",
+            // Folder bernama sama yang dibagikan orang lain bukan sumber.
+            q: "name='RaKeepsake' and mimeType='" + folder + "' and 'me' in owners and trashed=false",
             spaces: 'drive',
             pageSize: '100',
             fields: 'nextPageToken,files(' + fields + ')',

@@ -184,7 +184,8 @@ it('D04 · satu file baru atau terhapus tidak memindai ulang arsip, susunan yang
   })
   const root = { id: 'rk', name: 'RaKeepsake', mimeType: folder }
   let lists = 0,
-    changes: object[] = []
+    changes: object[] = [],
+    manual: object[] = []
   vi.stubGlobal('fetch', async (url: URL) => {
     const key = url.pathname.split('/').pop()!
     if (key === 'about') return Response.json({ user: { permissionId: 'sim_delta' } })
@@ -194,7 +195,7 @@ it('D04 · satu file baru atau terhapus tidak memindai ulang arsip, susunan yang
       return Response.json({ files: [root] })
     if (key === 'files') {
       lists++
-      return Response.json({ files: [file('a', 'kota'), file('b', 'senja')] })
+      return Response.json({ files: [file('a', 'kota'), file('b', 'senja'), ...manual] })
     }
     return Response.json(root)
   })
@@ -215,12 +216,22 @@ it('D04 · satu file baru atau terhapus tidak memindai ulang arsip, susunan yang
     expect(await s.db.count('search')).toBe(2)
     expect(lists).toBe(1)
     changes = []
+    // Izin yang diperluas membaca ulang folder sekali, karena file lama yang baru terbuka tidak tercatat berubah.
+    manual = [file('m', 'manual')]
+    s.wide = true
+    expect((await s.sync(() => {})).added).toBe(2)
+    expect(await names()).toEqual(['kota', 'manual', 'senja'])
+    expect((await page(s.db)).items.some((p) => p.id === kept)).toBe(true)
+    expect(lists).toBe(2)
+    await s.sync(() => {})
+    expect(lists).toBe(2)
+    lists = 1
     await s.close(false)
     // Tertutup setelah pemindaian, sebelum postingan tersusun.
     const again = await drive(null, undefined, undefined, { permissionId: 'sim_delta' })
     await again.db.clear('posts')
     await again.db.delete('sync', 'built')
-    expect((await again.sync(() => {})).added).toBe(2)
+    expect((await again.sync(() => {})).added).toBe(3)
     expect(lists).toBe(1)
     await again.close(true)
   } finally {

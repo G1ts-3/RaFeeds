@@ -83,6 +83,7 @@ async function check(source: { current?: Source }) {
   const s = source.current as Drive | undefined
   try {
     const result = await connectAndroid('silent')
+    if (s && result.status === 'ok') s.wide = result.wide
     const denied = ['consent', 'cancelled', 'unregistered'].includes(result.status)
     if (denied || (result.status === 'ok' && s && !(await s.verify())))
       if (source.current === s) window.dispatchEvent(new Event('rafeeds:expired'))
@@ -223,9 +224,13 @@ function Privacy() {
       <div className="sheet">
         <h2>Arsip pribadi</h2>
         <p>
-          {appName} membaca metadata, foto, dan video dari folder RaKeepsake di akun Google Drive kamu. Izin
-          drive.file secara teknis juga mendukung perubahan file. Aplikasi ini hanya membaca arsip. Demo
+          {appName} membaca metadata, foto, dan video dari folder RaKeepsake di akun Google Drive kamu. Demo
           memakai contoh fiktif lokal.
+        </p>
+        <p>
+          {androidApp
+            ? 'Izin yang diminta adalah membaca semua file Drive, supaya file yang kamu unggah sendiri ikut terbaca. Izin ini tidak bisa mengubah atau menghapus file. Yang ditampilkan dan disimpan di HP hanya isi folder RaKeepsake. Izin terbatas hanya membuka unggahan RaKeepsake.'
+            : 'Izin drive.file secara teknis juga mendukung perubahan file. Aplikasi ini hanya membaca arsip.'}
         </p>
         <h2>Di perangkat ini</h2>
         <p>
@@ -843,6 +848,7 @@ export default function App() {
       const result = await connectAndroid('silent')
       if (result.status === 'ok') {
         const next = await drive(null)
+        next.wide = result.wide
         if (now === epoch.current) {
           connect(next)
           return
