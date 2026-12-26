@@ -1,0 +1,65 @@
+# 14 · Matriks pengujian dan bukti
+
+Gunakan [fixture](15-FIXTURE.md) untuk pengujian deterministik. Catat status per kasus sebagai **belum diuji**, **lulus**, **gagal**, **parsial** atau **terblokir**. Kode P0 wajib untuk rilis awal. Jangan menandai lulus berdasarkan inspeksi kode saja.
+
+## P0 · Fitur dan data
+
+| ID | Tindakan | Hasil wajib |
+|---|---|---|
+| F01 | Jalankan tanpa konfigurasi dan pilih demo | Feed interaktif, badge Data contoh, tidak ada request Google. |
+| F02 | Geser album Nara ke slide 3, buka profil dan kembali | Kartu, posisi dan slide tetap. Tidak ada empat post duplikat. |
+| F03 | Buka kartu teks Bima dan Story tanggal 11 Des | Teks di atas media, tanggal terlihat, Story bisa dijeda, ditutup dan diputar ulang. |
+| F04 | Tautkan lalu pisahkan kanal Nara IG dan TikTok | Jumlah arsip berubah sesuai pilihan. Favorit serta posisi video tetap. |
+| F05 | Favorite, bookmark, batalkan satu dan reload | Kedua status independen dan tersimpan di namespace yang benar. |
+| F06 | Cari nama, handle ber-underscore dan caption, gunakan filter tanpa hasil | Hasil sesuai, reset pulih, hasil lama tidak menimpa query baru. |
+| F07 | Tonton sampai 12 detik, keluar sebelum selesai, buka lagi | Tombol lanjut mengarah ke posisi tersimpan. File pendek yang selesai tidak muncul di Lanjut menonton. |
+| F08 | Ganti tema, zoom 200%, keyboard, Back, VoiceOver atau TalkBack | Fokus, label, dialog dan aksi utama tetap dapat diakses. |
+| D01 | Parser nama valid, tanggal kabisat, format asing dan file dengan hari salah | Tidak menebak data invalid. Handle utuh. |
+| D02 | Tambahkan sidecar terlambat, duplikat index, MIME salah dan file di luar root | Hanya grup sah digabung. Data berbahaya ditolak. |
+| D03 | Simulasikan halaman kosong dengan nextPageToken, crash di tengah scan dan ulangi | Upsert idempoten tanpa halaman hilang. |
+| D04 | File masuk saat bootstrap, perubahan dikirim dua kali | Tepat satu post, checkpoint tersimpan atomik. |
+| D05 | Rename, pindah subtree, revoke, perubahan sumber dan dua root tumpang tindih | Item valid bertahan, item tanpa akses hilang dari semua query dan cache. |
+| D06 | Simulasikan hasil tak lengkap, 401, 403, 404, 429 dan 5xx | Pesan sesuai sebab, retry terbatas, tidak ada penghapusan sumber. |
+| D07 | Uji 50.000 row, waktu identik, lebih dari 100 halaman dan pencarian | Hitungan unik cocok, tidak ada lompatan atau penggandaan pada pagination stabil. |
+
+## P0 · Integrasi, keamanan dan perangkat
+
+| ID | Skenario | Kriteria |
+|---|---|---|
+| G01 | Login akun uji, pilih sumber nyata, baca file APK lama, anak dan cucu | Laporkan jangkauan yang benar-benar ada. Bandingkan dengan sampel yang diketahui. |
+| G02 | APK mengunggah satu item baru saat viewer aktif | Item muncul melalui perubahan tanpa pilih ulang. Jika tidak, otomatisasi terblokir. |
+| G03 | Batalkan OAuth, matikan koneksi, tunggu sesi habis dan otorisasi lagi | Tidak ada loop atau layar privat terbuka. Identitas diverifikasi dahulu. |
+| S01 | Ganti akun A ke B saat gambar dan video A masih dimuat | Nol foto, hasil, hitungan, audio, progres dan cache A yang terlihat di B. |
+| S02 | Caption berisi HTML, nama aneh, URL asing, sidecar terlalu besar | Tidak ada eksekusi skrip, navigasi atau request ke host asing. |
+| S03 | Inspeksi storage, cache, log, output build dan request | Tidak ada rahasia persisten, bearer dalam URL, data privat di bundle atau operasi tulis pada Drive sumber. |
+| S04 | Uji dua tab, logout, Back dan rute langsung ke media terbatas | Tidak ada akses silang. Tampilan terkunci sebelum revalidasi. |
+| V01 | Geser 30 klip, tahan Story, background dan kembali | Satu player aktif, timer berhenti, tidak ada audio bocor. |
+| V02 | File privat besar, range awal, seek 50%, seek akhir dan batal | 206 serta Content-Range valid untuk range terpenuhi, tanpa Blob penuh. Periksa request jaringan aktual. |
+| V03 | Range tidak valid, upstream mengabaikan range atau codec gagal | Error yang tepat, player tidak macet, fallback Drive bila sah. |
+| V04 | Aktifkan hemat data dan reduced motion | Tanpa autoplay, prefetch klip atau animasi berlebih. |
+| P01 | Pasang dari Chrome Android dan Safari iPhone, buka dari ikon | Nama, ikon, safe area, login, scroll, putar dan Back berfungsi pada dua perangkat fisik. |
+| P02 | Reload deep link, offline, cache penuh, upgrade saat memutar | Shell aman, status terlihat, pembaruan tidak mengganggu pemutaran, preferensi utuh. |
+| P03 | Ukur cold start, JS, heap, scroll dan cache | Angka dibandingkan dengan anggaran dokumen 10. Catat regresi dan perbaikan. |
+
+## Cakupan minimum
+
+- Otomatisasi Chromium dan WebKit. Layout 320×680, 360×800, 390×844, 768×1024, 1440×900 dan satu orientasi landscape. Gunakan fixture lokal. Screenshot hanya data fiktif.
+- Android fisik kelas menengah menggunakan Chrome dan PWA terpasang. Jika tersedia gunakan Samsung kelas A atau perangkat setara yang benar-benar tersedia. Catat model, versi OS dan browser.
+- iPhone fisik menggunakan Safari dan PWA layar utama. Uji izin, popup, mute, swipe, indikator home dan rotasi. Emulasi WebKit membantu tetapi hasilnya dicatat terpisah.
+- Desktop Chrome atau Edge. Verifikasi keyboard, navigasi, lebar feed, tombol seek, ukuran teks dan status instalasi.
+
+## P1 sebelum setiap fitur diaktifkan
+
+Uji pengguna menonaktifkan Oshi tanpa sisa hitungan di profil, konflik favorit dua perangkat, pembaruan offline, ganti Drive, hapus salinan lokal, pin melebihi ruang, kenangan tanggal kabisat dan acak tanpa pengulangan. Jangan memasukkan fitur P1 ke menu sebelum alur dan tes terkait siap.
+
+## Format hasil tes
+
+```text
+ID dan tanggal pengujian
+Versi build, mode demo atau Drive, OS serta browser
+Prasyarat dan langkah reproduksi
+Hasil yang diharapkan
+Hasil aktual dan pengukuran
+Status dan bukti yang sudah disanitasi
+Tindakan berikutnya jika gagal atau terblokir
+```

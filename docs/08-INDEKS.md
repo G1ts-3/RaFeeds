@@ -1,0 +1,62 @@
+# 08 · Pemindaian, perubahan dan file lama
+
+## Pemeriksaan sumber
+
+Proses hanya My Drive dan file yang dipilih atau berada di bawah root terkonfirmasi. Gunakan ID folder sebagai batas. Mulai dengan satu akun aktif. Abaikan shortcut secara default agar traversal tidak keluar dari sumber. Jangan mengandalkan nama folder atau urutan hasil API.
+
+Contoh request relatif ke `https://www.googleapis.com/drive/v3`. Gunakan `URLSearchParams` dan validasi ID. Jangan menyalin token ke teks contoh.
+
+```http
+GET /changes/startPageToken?fields=startPageToken
+GET /files?q=%27ROOT_ID%27%20in%20parents%20and%20trashed%3Dfalse&spaces=drive&pageSize=100&fields=nextPageToken,incompleteSearch,files(id,name,mimeType,parents,createdTime,modifiedTime,version,size,trashed,capabilities(canDownload),imageMediaMetadata(width,height),videoMediaMetadata(width,height,durationMillis))
+GET /changes?pageToken=CURSOR&spaces=drive&includeRemoved=true&fields=nextPageToken,newStartPageToken,changes(fileId,removed,file(id,name,parents,mimeType,size,trashed,modifiedTime,createdTime,version,capabilities(canDownload)))
+```
+
+Minta field tambahan seperti `webViewLink` ketika benar-benar dibutuhkan. Bedakan data yang tidak dikembalikan karena field mask dari data kosong. Perubahan sebagian tidak boleh menghilangkan dimensi, durasi atau relasi yang sudah ada tanpa rekonsiliasi.
+
+## Bootstrap tanpa kehilangan perubahan
+
+1. Kunci satu pekerjaan per akun dan konfigurasi sumber. Pakai Web Locks jika tersedia atau lease lokal berwaktu di IndexedDB. Batalkan bila `epoch` berubah.
+2. Ambil `startPageToken` **sebelum** scan awal. Simpan bersama generation dan fingerprint sumber. Untuk file individual, panggil `files.get` sesuai daftar pilihan.
+3. Telusuri folder dengan antrean breadth-first, `visited`, batas dua request metadata serentak dan paginasi sampai `nextPageToken` tidak ada. Halaman kosong yang masih punya token harus diteruskan. Jangan mengunduh semua media.
+4. Normalisasi upsert per halaman dengan transaksi yang juga menyimpan antrean tersisa. Jika aplikasi berhenti, lanjutkan dari checkpoint. Token halaman daftar yang ditolak memulai ulang daftar folder itu secara idempoten.
+5. Simpan relasi parent dan potongan indeks untuk hasil progresif. Jika `incompleteSearch` benar, koneksi gagal atau akses setengah, pertahankan indeks lama yang masih sah. Jangan menganggap file yang belum terlihat telah dihapus. Tandai cakupan belum lengkap.
+6. Setelah scan awal lengkap, proses `changes.list` dari token awal. Simpan perubahan dan cursor sambungan secara atomik. Gunakan `nextPageToken` selama ada. Pada halaman final, simpan `newStartPageToken` sebagai titik perubahan berikutnya.
+7. Rekonsiliasi aset yang tak ditemukan hanya setelah seluruh sumber terkait terbukti lengkap. Bersihkan snapshot usang secara lokal. Hindari penghapusan di Drive. Simpan waktu sukses hanya setelah pemrosesan final.
+
+## Perubahan berikutnya
+
+- Jalankan saat aplikasi kembali aktif, saat pengguna menekan sinkron dan secara berkala ketika terlihat dengan sesi valid. Mulai dari jeda 5 menit, deduplikasi pemicu dan hentikan saat offline. Sediakan tarik untuk menyegarkan jika tidak berbenturan dengan browser.
+- `changes.list` tidak otomatis terbatas pada root. Jika perubahan berada di luar sumber, buang tanpa mempersist metadata. Periksa parent chain dengan batas kedalaman dan deteksi siklus saat ada keraguan.
+- Folder masuk memicu scan subtree. Folder keluar, dipindahkan, dihapus atau kehilangan izin memicu evaluasi seluruh turunannya. Jangan mempertahankan thumbnail di hasil aktif setelah izin hilang. Periksa rujukan root lain sebelum menghapus indeks lokal.
+- Jika file berubah nama, pertahankan identitas file dan progresnya. Jika konten file diganti, validasi revisi dan durasi sebelum menggunakan posisi lama. Saat sidecar tiba belakangan, rekonsiliasi hanya item yang terdampak.
+- Tolak perubahan usang berdasarkan versi file yang diolah secara numerik dengan aman. Jangan menerima hasil terlambat dari sesi yang berbeda. Jangan mengurutkan token halaman secara leksikografis.
+- Jika cursor tidak dapat digunakan atau konfigurasi sumber berubah, lakukan bootstrap ulang tanpa menghapus preferensi. Jika proses sinkron lokal rusak, tawarkan **Bangun ulang indeks** dengan keterangan bahwa Drive tetap utuh.
+
+## Parser nama lama
+
+Konvensi historis adalah `{plat}_{type}_{handle}_{hari}_{dd-MM-yyyy}.{ext}`. Buktikan kembali terhadap sampel asli sebelum memperluas pola. Tafsirkan dari kanan agar underscore di username tetap utuh.
+
+```text
+tt_post_nara_kota_sabtu_12-12-2026.mp4
+tw_post_bima_sabtu_12-12-2026.jpg
+ig_story_nara.kota_jumat_11-12-2026.jpg
+sr_live_nara_kota_kamis_10-12-2026.mp4
+```
+
+- Pisahkan ekstensi terakhir. Kenali platform `tt`, `tw`, `ig`, `sr` dan `idn`. Pemetaan awal tipe `post`, `story`, `reel` dan `live`. Simpan versi asli untuk audit lokal.
+- Validasi tanggal termasuk tahun kabisat, nama hari Indonesia dan handle nonkosong. Pisahkan hari serta tanggal terakhir lebih dulu. Handle dapat berisi titik atau underscore. Jangan potong ekstensi di tengah handle.
+- Utamakan metadata tepercaya. Nama yang tidak konsisten diberi keyakinan rendah, gunakan waktu Drive dengan label jelas atau masukkan ke **Tinjau file**. Jangan menebak nomor slide dari digit username, akhiran `(1)` atau kedua file yang berdekatan.
+- Tanpa bukti jenis konten, foto bisa masuk sebagai gambar dan video masuk kategori video umum. Bedakan klip pendek dari live menggunakan metadata. Durasi tidak cukup untuk menyebut suatu file live.
+
+## Gangguan jaringan
+
+| Gejala | Respons |
+|---|---|
+| 401 | Tahan antrean, minta otorisasi lewat aksi pengguna. |
+| 403 izin kurang | Jangan retry terus. Tandai keterbatasan, sarankan pemilihan ulang dan verifikasi akun. |
+| 403 rate limit atau 429 | Hormati Retry-After bila ada. Exponential backoff dengan jitter, maksimal 4 percobaan ulang. |
+| 404 | Periksa sumber dan hak akses. Jangan langsung menyimpulkan file terhapus. |
+| 5xx atau timeout | Batasi retry, simpan checkpoint dan tawarkan coba lagi. |
+| Token halaman ditolak | Mulai ulang segmen yang perlu dibaca. Hindari loop dengan batas percobaan. |
+| Data korup | Isolasi berkas bermasalah dan teruskan item valid. Tampilkan hitungan yang bisa ditinjau. |

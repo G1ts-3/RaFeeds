@@ -1,0 +1,14 @@
+{
+  "now": "2026-12-13T01:00:00Z",
+  "columns": ["key","platform","handle","kind","savedAt","assetIds","caption"],
+  "rows": [
+    ["A","instagram","nara.kota","post","2026-12-12T11:15:00Z",["demo_ig_1","demo_ig_2","demo_ig_3","demo_ig_4"],"Kereta terakhir sebelum hujan."],
+    ["B","x","bima","post","2026-12-12T10:30:00Z",["demo_x_1"],"Ada yang sempat lihat langit sore tadi?"],
+    ["C","tiktok","nara.clip","short","2026-12-11T12:00:00Z",["demo_tt_1"],"Lampu mulai menyala."],
+    ["D","instagram","nara.kota","story","2026-12-11T09:15:00Z",["demo_story_1"],""],
+    ["E","instagram","bima.foto","story","2026-12-11T08:25:00Z",["demo_story_2"],"Menunggu kereta."],
+    ["F","tiktok","nara_kota","short","2026-12-10T15:00:00Z",["demo_tt_2"],"Menjelang malam."],
+    ["G","showroom","sora_studio","live","2026-12-10T12:00:00Z",["demo_live_1"],"Sore di studio"],
+    ["H","instagram","nara.kota","short","2026-12-09T12:00:00Z",["demo_ig_5"],"Tiga detik sebelum lampu hijau."]
+  ]
+}

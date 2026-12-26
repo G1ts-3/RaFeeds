@@ -1,0 +1,290 @@
+import 'fake-indexeddb/auto'
+import { describe, it, expect, vi, afterEach } from 'vitest'
+import { openDB } from 'idb'
+import { database, namespace, replacePosts, page, closeDB } from '../../src/data/db'
+import { fixture } from '../../src/data/demo'
+import { resume, match, mergeMarks, type Scope } from '../../src/domain/model'
+import {
+  legacy,
+  parseMetadata,
+  assemble,
+  folder,
+  type FileRow,
+  type NodeRow,
+} from '../../src/domain/importer'
+import { scan, ApiError, type Reader } from '../../src/sync/scan'
+import { apiClient } from '../../src/data/drive'
+import { byteCount, rangeFor, sniff, validateRange, boundedBytes } from '../../src/media/limits'
+const scope = (accountKey = 'simulation'): Scope => ({
+  accountKey,
+  space: 'creator',
+  sourceKey: 'test',
+  epoch: 1,
+})
+const file = (id: string, root = 'root'): FileRow => ({
+  id,
+  parents: [root],
+  mimeType: 'image/jpeg',
+  capabilities: { canDownload: true },
+  name: 'ig_post_nara.kota_sabtu_12-12-2026.jpg',
+  version: '1',
+})
+const row = (id: string): NodeRow => ({ ...file(id), roots: ['root'] })
+const seed = {
+  schemaVersion: 1,
+  platform: 'instagram',
+  kind: 'post',
+  creator: { handle: 'nara.kota' },
+  savedAt: '2026-12-12T11:15:00Z',
+  sourcePostId: 'album',
+  caption: '<script>noop</script>',
+  assets: [
+    { index: 1, mimeType: 'image/jpeg', fileId: 'second' },
+    { index: 0, mimeType: 'image/jpeg', fileId: 'first' },
+  ],
+}
+const sidecar: NodeRow = {
+  ...row('meta'),
+  name: 'rk-post-one.v1.json',
+  mimeType: 'application/json',
+  metadata: parseMetadata(JSON.stringify(seed)),
+}
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
+describe('Data demo', () => {
+  it('F01 F06 · urutan, kanal, pencarian dan pemisahan Story', () => {
+    const posts = fixture()
+    expect(posts.map((p) => p.assets.length).reduce((a, b) => a + b)).toBe(11)
+    expect(new Set(posts.map((p) => p.channel.id)).size).toBe(6)
+    expect(
+      posts
+        .filter((p) => match(p, { mode: 'feed' }))
+        .map((p) => p.id)
+        .join(''),
+    ).toBe('ABCFGH')
+    expect(
+      posts
+        .filter((p) => match(p, { mode: 'stories' }))
+        .map((p) => p.id)
+        .join(''),
+    ).toBe('DE')
+    expect(
+      posts
+        .filter((p) => match(p, { mode: 'clips' }))
+        .map((p) => p.id)
+        .join(''),
+    ).toBe('CFH')
+    expect(posts.filter((p) => match(p, { q: '12 des', type: 'Foto' }))).toHaveLength(2)
+    expect(posts.filter((p) => match(p, { q: 'NARA_KOTA' }))[0].id).toBe('F')
+  })
+  it('F07 · ambang melanjutkan dan versi berubah', () => {
+    const p = fixture()[6],
+      a = p.assets[0]
+    const test = (time: number, version = a.version) =>
+      resume(p, { progress: { id: a.id, time, duration: 48, updated: 1, version } })
+    expect([test(9), test(10), test(12), test(33), test(12, '2')]).toEqual([0, 10, 12, 0, 0])
+  })
+  it('S01 · namespace per akun dan ruang, cursor eksklusif', async () => {
+    const a = await database(scope('A')),
+      b = await database(scope('B')),
+      other = await database({ ...scope('A'), space: 'oshi' })
+    const rows = Array.from({ length: 61 }, (_, i) => ({ ...fixture()[0], id: String(i) }))
+    await replacePosts(a, rows)
+    const ids: string[] = []
+    let cursor
+    do {
+      const r = await page(a, {}, cursor)
+      ids.push(...r.items.map((p) => p.id))
+      cursor = r.next
+    } while (cursor)
+    expect(new Set(ids).size).toBe(61)
+    expect(ids).toHaveLength(61)
+    expect((await page(b)).items).toHaveLength(0)
+    expect((await page(other)).items).toHaveLength(0)
+    await Promise.all([a, b, other].map((db) => closeDB(db, true)))
+  })
+  it('D07 · migrasi v1 mempertahankan data dan preferensi', async () => {
+    const key = scope('old')
+    const db = await openDB(namespace(key), 1, {
+      upgrade(db) {
+        db.createObjectStore('posts', { keyPath: 'id' })
+        db.createObjectStore('marks')
+      },
+    })
+    await db.put('posts', fixture()[0])
+    await db.put('marks', { favorite: true }, 'A')
+    db.close()
+    const upgraded = await database(key)
+    expect((await page(upgraded)).items[0].id).toBe('A')
+    expect((await upgraded.get('marks', 'A'))?.favorite).toBe(true)
+    await closeDB(upgraded, true)
+  })
+})
+describe('D01 D02 S02 · aturan impor', () => {
+  it('validasi kalender dan handle', () => {
+    expect(legacy('tt_post_nara_kota_sabtu_12-12-2026.mp4')?.handle).toBe('nara_kota')
+    expect(legacy('ig_story_nara.kota_jumat_11-12-2026.jpg')?.kind).toBe('story')
+    expect(legacy('tw_post_bima_kamis_29-02-2024.jpg')?.date).toBe('2024-02-29')
+    for (const invalid of [
+      'ig_post_nara_sabtu_29-02-2025.jpg',
+      'tt_post_nara_minggu_12-12-2026.mp4',
+      'ig_post_nara_sabtu_12-12-2026 (1).jpg',
+      'IMG_0051.JPG',
+    ])
+      expect(legacy(invalid)).toBeUndefined()
+  })
+  it('tolak tanggal tanpa zona, indeks ganda, key asing dan ukuran lebih', () => {
+    for (const v of [
+      { ...seed, assets: [seed.assets[0], seed.assets[0]] },
+      { ...seed, savedAt: '2026-01-01T09:00:00' },
+      { ...seed, script: 'x' },
+      { ...seed, schemaVersion: 2 },
+    ])
+      expect(parseMetadata(JSON.stringify(v))).toBeUndefined()
+    expect(parseMetadata(' '.repeat(262145))).toBeUndefined()
+  })
+  it('metadata terlambat, pengalihan, urutan dan album parsial', () => {
+    const files = [row('first'), row('second')]
+    const previous = assemble(files)
+    expect(previous.posts).toHaveLength(2)
+    const late = assemble([...files, sidecar], previous.routes)
+    expect(late.posts).toHaveLength(1)
+    expect(late.posts[0].assets.map((a) => a.id)).toEqual(['first', 'second'])
+    expect(late.posts[0].caption).toBe(seed.caption)
+    expect(Object.keys(late.aliases)).toHaveLength(2)
+    expect(mergeMarks([{ saved: true }, { favorite: true }])).toMatchObject({ favorite: true, saved: true })
+    expect(assemble([files[0], sidecar]).posts[0].missing).toBe(1)
+  })
+  it('tolak parent, ruang dan tipe yang bertentangan', () => {
+    for (const other of [
+      { ...row('first'), roots: ['other'] },
+      { ...row('first'), parents: ['other'] },
+      { ...row('first'), name: 'other.png', mimeType: 'image/png' },
+    ]) {
+      const result = assemble([row('second'), other, sidecar])
+      expect(result.review).toContain('meta')
+      expect(result.posts.some((p) => p.assets.length > 1)).toBe(false)
+    }
+  })
+})
+describe('D03–06 · simulator perubahan', () => {
+  const root: FileRow = { id: 'root', name: 'uji', mimeType: folder }
+  it('halaman kosong, crash, perubahan ganda, rename dan kehilangan akses', async () => {
+    const db = await database(scope('sim'))
+    let fail = true,
+      changed = false,
+      dirty = false
+    const api: Reader = {
+      start: async () => (changed ? 'v2' : 'v1'),
+      file: async () => root,
+      metadata: async () => '',
+      list: async (_, token) => {
+        if (!token)
+          return {
+            files: changed ? [{ ...file('a'), name: 'baru.jpg' }, file('d')] : [file('a'), file('b')],
+            nextPageToken: 'p2',
+          }
+        if (token === 'p2') return { files: [], nextPageToken: 'p3' }
+        if (fail) {
+          fail = false
+          throw Error('simulasi crash')
+        }
+        return { files: [file('c')] }
+      },
+      changes: async () => {
+        const changes = dirty
+          ? [
+              { fileId: 'b', removed: true },
+              { fileId: 'b', removed: true },
+              { fileId: 'a', file: file('a') },
+              { fileId: 'd', file: file('d') },
+            ]
+          : [{ fileId: 'outside', file: file('outside', 'elsewhere') }]
+        dirty = false
+        return { changes, newStartPageToken: changed ? 'v2' : 'v1' }
+      },
+    }
+    const run = () => scan(db, api, ['root'], new AbortController().signal, () => {})
+    await expect(run()).rejects.toThrow('simulasi crash')
+    expect(await db.get('sync', 'pending')).toBeTruthy()
+    expect((await run()).nodes.map((n) => n.id).sort()).toEqual(['a', 'b', 'c', 'root'])
+    changed = true
+    dirty = true
+    const result = await run()
+    expect(result.nodes.map((n) => n.id).sort()).toEqual(['a', 'c', 'd', 'root'])
+    expect(result.nodes.find((n) => n.id === 'a')?.name).toBe('baru.jpg')
+    expect((await run()).unchanged).toBe(true)
+    expect(await db.get('sync', 'pending')).toBeUndefined()
+    expect(await db.get('nodes', 'outside')).toBeUndefined()
+    await closeDB(db, true)
+  })
+  it('akar bertumpuk, pindah folder, respons parsial dan pembatalan', async () => {
+    const db = await database(scope('multi'))
+    const abort = new AbortController()
+    const api: Reader = {
+      start: async () => '0',
+      file: async (id) => ({ ...root, id }),
+      metadata: async () => '',
+      list: async () => ({ files: [{ ...file('file'), parents: ['first', 'second'] }] }),
+      changes: async () => ({ changes: [], newStartPageToken: '1' }),
+    }
+    const run = () => scan(db, api, ['first', 'second'], abort.signal, () => {}, true)
+    expect((await run()).nodes.find((n) => n.id === 'file')?.roots).toHaveLength(2)
+    api.list = async (parent) => (parent === 'first' ? { files: [] } : { files: [file('file', 'second')] })
+    expect((await run()).nodes.find((n) => n.id === 'file')?.roots).toEqual(['second'])
+    api.list = async () => ({ files: [], incompleteSearch: true })
+    await expect(run()).rejects.toThrow('belum lengkap')
+    expect(await db.get('nodes', 'file')).toBeTruthy()
+    api.list = async () => {
+      throw new ApiError(403, 'terbatas')
+    }
+    expect((await run()).limited).toBe(true)
+    expect(await db.get('nodes', 'file')).toBeUndefined()
+    api.list = async () => {
+      abort.abort()
+      return { files: [file('late', 'first')] }
+    }
+    await expect(run()).rejects.toThrow()
+    expect(await db.get('nodes', 'late')).toBeUndefined()
+    await closeDB(db, true)
+  })
+  it.each([401, 403, 404, 429, 500])('status HTTP %i dan pembatasan retry', async (status) => {
+    vi.useFakeTimers()
+    vi.stubGlobal('window', new EventTarget())
+    const fetch = vi.fn(async () => new Response('{}', { status }))
+    vi.stubGlobal('fetch', fetch)
+    const api = apiClient('test', new AbortController().signal, Date.now() + 300000)
+    const check = expect(api.api.file('valid')).rejects.toMatchObject({ status })
+    await vi.runAllTimersAsync()
+    await check
+    expect(fetch).toHaveBeenCalledTimes(status === 429 || status >= 500 ? 5 : 1)
+    expect(fetch).toHaveBeenCalledWith(
+      expect.any(URL),
+      expect.objectContaining({ method: 'GET', cache: 'no-store' }),
+    )
+  })
+})
+describe('V02 V03 · batas byte dan Range', () => {
+  it('rentang awal, suffix, terbuka dan tidak valid', () => {
+    expect(rangeFor('bytes=0-1', 100)).toEqual({ start: 0, end: 1 })
+    expect(rangeFor('bytes=50-', 100)).toEqual({ start: 50, end: 99 })
+    expect(rangeFor('bytes=-2', 100)).toEqual({ start: 98, end: 99 })
+    for (const h of ['bytes=100-', 'bytes=1-0', 'bytes=0-1,4-7', 'bytes=-0'])
+      expect(rangeFor(h, 100)).toBeUndefined()
+    const valid = new Response('AB', {
+      status: 206,
+      headers: { 'Content-Range': 'bytes 0-1/100', 'Content-Type': 'video/mp4', 'Content-Length': '2' },
+    })
+    expect(validateRange(valid, 'bytes=0-1', 100, 'video/mp4')).toBe(true)
+    expect(validateRange(valid, 'bytes=1-2', 100, 'video/mp4')).toBe(false)
+    expect(validateRange(new Response('AB'), 'bytes=0-1', 100, 'video/mp4')).toBe(false)
+  })
+  it('ukuran palsu, SVG dan pemutusan', async () => {
+    expect(byteCount('9999999999999999999')).toBeUndefined()
+    expect(sniff(new TextEncoder().encode('<svg/>'), 'image/png')).toBe(false)
+    await expect(boundedBytes(new Response('XYZ'), 2)).rejects.toThrow()
+    await expect(boundedBytes(new Response('X'), 2)).rejects.toThrow()
+  })
+})
