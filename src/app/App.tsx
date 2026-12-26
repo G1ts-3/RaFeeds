@@ -30,7 +30,7 @@ import type { Source } from '../data/db'
 import { demo } from '../data/demo'
 import { drive, type Account, type Drive } from '../data/drive'
 import { androidApp, connectAndroid, forgetAndroid, type Connection } from '../data/android'
-import { Feed, Continue, Detail } from '../features/feed'
+import { Feed, Continue, Detail, feedStep, storyLimit } from '../features/feed'
 import { Update } from '../features/update'
 import { GlassNav } from '../ui/nav'
 import { nextQueue, prepare } from '../features/queue'
@@ -456,8 +456,8 @@ function Page() {
     const timer = setTimeout(
       () =>
         warmRows(source, version, [
-          [{ mode: 'feed' }, 18, { order: 'acak', stamp: mix.feed, lead: mix.lead }],
-          [{ mode: 'stories' }, 72],
+          [{ mode: 'feed' }, feedStep, { order: 'acak', stamp: mix.feed, lead: mix.lead }],
+          [{ mode: 'stories' }, storyLimit],
           [{}, 18, { order, stamp: mix.explore }],
         ]),
       900,

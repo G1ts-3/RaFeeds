@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { Bookmark, ExternalLink, Heart, Maximize2, UserRound, Volume2, VolumeX } from 'lucide-react'
 import { dateLabel, fmt, platforms, video, type Post } from '../domain/model'
-import { useSession } from '../app/session'
+import { useCore, useMark } from '../app/session'
 import { Avatar } from '../ui/common'
 import { Picture } from '../ui/media'
 import { setMuted, useMuted } from '../ui/focus'
@@ -69,8 +69,8 @@ export function useHold(ref: RefObject<HTMLElement | null>, open: (id: string) =
 }
 /** Pratinjau yang muncul saat postingan ditahan. */
 export function Peek({ p, close }: { p: Post; close: () => void }) {
-  const { marks, mark, notify, prefs, source } = useSession(),
-    m = marks[p.id],
+  const { mark, notify, prefs, source } = useCore(),
+    m = useMark(p.id),
     leave = useOverlay(close),
     root = useRef<HTMLDivElement>(null),
     armed = useRef(false),

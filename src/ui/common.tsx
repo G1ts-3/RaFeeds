@@ -125,7 +125,7 @@ export function Pager({ next }: { next?: () => void }) {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!next) return
-    const watch = new IntersectionObserver(([e]) => e.isIntersecting && next(), { rootMargin: '1200px' })
+    const watch = new IntersectionObserver(([e]) => e.isIntersecting && next(), { rootMargin: '2200px' })
     watch.observe(ref.current!)
     return () => watch.disconnect()
   })

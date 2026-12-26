@@ -2,17 +2,17 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import { resume, video, type Asset, type Post } from '../domain/model'
-import { useSession } from '../app/session'
+import { useCore } from '../app/session'
 import { MediaError, Picture, useMedia } from '../ui/media'
 import { useOverlay } from '../ui/overlay'
 import { Actions, Author } from './feed'
 function Clip({ p, a, active, from }: { p: Post; a: Asset; active: boolean; from?: number }) {
-  const { marks, mark } = useSession(),
+  const { marks, mark } = useCore(),
     ref = useRef<HTMLVideoElement>(null),
     { src, error } = useMedia(a, active),
     [failed, fail] = useState(false),
     [ready, show] = useState(false)
-  const [at] = useState(() => from ?? (a === p.assets[0] ? resume(p, marks[p.id]) : 0))
+  const [at] = useState(() => from ?? (a === p.assets[0] ? resume(p, marks.value[p.id]) : 0))
   useEffect(() => {
     const el = ref.current
     if (!el || a !== p.assets[0]) return

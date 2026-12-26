@@ -101,6 +101,18 @@ export async function closeDB(db: DB, erase: boolean) {
       },
     })
 }
+/** Catatan file dibaca bertahap. Ribuan baris sekaligus membekukan guliran di HP. */
+export async function allNodes(db: DB) {
+  const store = db.transaction('nodes').store,
+    all: unknown[] = []
+  let range: IDBKeyRange | undefined
+  for (;;) {
+    const [keys, rows] = await Promise.all([store.getAllKeys(range, 200), store.getAll(range, 200)])
+    for (const row of rows) all.push(row)
+    if (rows.length < 200) return all
+    range = IDBKeyRange.lowerBound(keys.at(-1)!, true)
+  }
+}
 export async function getMarks(db: DB) {
   const tx = db.transaction('marks')
   const [keys, values] = await Promise.all([tx.store.getAllKeys(), tx.store.getAll()])
@@ -139,21 +151,28 @@ export async function replacePosts(
   void tx.objectStore('sync').delete('built')
   if (posts.length) {
     // Hanya baris yang berbeda yang ditulis. Arsip besar tidak ditulis ulang untuk satu unggahan baru.
-    const old = new Map((await p.getAll()).map((row) => [row.id, row]))
-    for (const row of posts) {
-      const rank = -Date.parse(row.saved),
-        next = { ...row, rank },
-        prev = old.get(row.id)
-      old.delete(row.id)
-      if (prev && JSON.stringify(prev) === JSON.stringify(next)) continue
-      if (prev) void search.delete([prev.rank!, prev.id])
-      void p.put(next)
+    const fresh = new Map(posts.map((row) => [row.id, row]))
+    const write = (row: Post) => {
+      const rank = -Date.parse(row.saved)
+      void p.put({ ...row, rank })
       void search.put({ id: row.id, rank, text: searchText(row) })
     }
-    for (const row of old.values()) {
-      void p.delete(row.id)
-      void search.delete([row.rank!, row.id])
+    // Dibaca per potongan supaya layar tetap sempat digambar di sela-selanya.
+    let range: IDBKeyRange | undefined
+    for (;;) {
+      const rows = await p.getAll(range, 100)
+      for (const prev of rows) {
+        const row = fresh.get(prev.id)
+        fresh.delete(prev.id)
+        if (row && JSON.stringify(prev) === JSON.stringify({ ...row, rank: -Date.parse(row.saved) })) continue
+        void search.delete([prev.rank!, prev.id])
+        if (row) write(row)
+        else void p.delete(prev.id)
+      }
+      if (rows.length < 100) break
+      range = IDBKeyRange.lowerBound(rows.at(-1)!.id, true)
     }
+    for (const row of fresh.values()) write(row)
     void c.clear()
   } else await Promise.all([p.clear(), c.clear(), search.clear()])
   for (const row of channelsFor(posts)) void c.put(row)

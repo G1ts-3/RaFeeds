@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import {
   Heart,
@@ -19,8 +19,8 @@ import {
   VolumeX,
   Maximize2,
 } from 'lucide-react'
-import { dateLabel, day, fmt, platforms, resume, video, type Asset, type Post } from '../domain/model'
-import { useBack, usePost, useRows, useSession, isDrive } from '../app/session'
+import { dateLabel, fmt, platforms, resume, storyRings, video, type Asset, type Post } from '../domain/model'
+import { useBack, useCore, useMark, useMarks, usePost, useRows, useSession, isDrive } from '../app/session'
 import { Avatar, Dialog, Empty, Header, Logo, Pager } from '../ui/common'
 import { Picture, useMedia, useVisible } from '../ui/media'
 import { reduced, useArrived } from '../ui/swipe'
@@ -36,8 +36,8 @@ export const target = (p: Post) =>
         ? '/story/' + p.id
         : '/post/' + p.id
 export function Actions({ p, children }: { p: Post; children?: React.ReactNode }) {
-  const { marks, mark, notify } = useSession(),
-    m = marks[p.id]
+  const { mark, notify } = useCore(),
+    m = useMark(p.id)
   return (
     <div className="actions">
       <button
@@ -138,13 +138,14 @@ export function Inline({ a, clock, filled }: { a: Asset; clock: { current: numbe
 }
 /** Susunan foto seperti X: dua berdampingan, tiga dengan satu besar, empat jadi kotak 2×2. */
 const cells = 4
-export function Card({ p, detail = false }: { p: Post; detail?: boolean }) {
-  const { marks, mark, prefs, source } = useSession(),
+export const Card = memo(function Card({ p, detail = false }: { p: Post; detail?: boolean }) {
+  const { mark, prefs, source } = useCore(),
+    m = useMark(p.id),
     [menu, setMenu] = useState(false),
     ref = useRef<HTMLElement>(null)
   const nav = useNavigate(),
     len = p.assets.length,
-    i = Math.min(marks[p.id]?.slide ?? 0, len - 1),
+    i = Math.min(m?.slide ?? 0, len - 1),
     // Di feed hanya satu video per postingan yang berputar, yaitu yang pertama terlihat.
     lead = Math.max(0, p.assets.slice(0, cells).findIndex(video)),
     a = p.assets[detail ? i : lead],
@@ -299,7 +300,7 @@ export function Card({ p, detail = false }: { p: Post; detail?: boolean }) {
                     aria-label={video(item) ? 'Putar ' + p.caption : 'Perbesar foto ' + p.channel.name}
                     onClick={(e) => show(item, n, e)}
                   >
-                    <Picture post={p} index={n} eager={n !== i && (detail || !!marks[p.id]?.seen)} />
+                    <Picture post={p} index={n} eager={n !== i && (detail || !!m?.seen)} />
                     {playing && n === i && video(item) && (
                       <Inline a={item} clock={clock} filled={() => prepareAfter(frame.current!)} />
                     )}
@@ -389,8 +390,8 @@ export function Card({ p, detail = false }: { p: Post; detail?: boolean }) {
       )}
     </article>
   )
-}
-export function Tile({ p }: { p: Post }) {
+})
+export const Tile = memo(function Tile({ p }: { p: Post }) {
   const a = p.assets[0]
   return (
     <Link
@@ -418,7 +419,7 @@ export function Tile({ p }: { p: Post }) {
       )}
     </Link>
   )
-}
+})
 export function Grid({ items }: { items: Post[] }) {
   const arrived = useArrived(),
     ref = useRef<HTMLDivElement>(null),
@@ -435,18 +436,16 @@ export function Grid({ items }: { items: Post[] }) {
     </>
   )
 }
+/** Sedikit demi sedikit, supaya penambahan postingan tidak terasa saat menggulir. */
+export const feedStep = 8
+/** Cukup untuk semua akun, karena satu akun bisa punya puluhan Story. */
+export const storyLimit = 600
 function Stories() {
-  const { marks } = useSession(),
-    { items } = useRows({ mode: 'stories' }, 72),
+  const { prefs } = useCore(),
+    marks = useMarks(),
+    { items } = useRows({ mode: 'stories' }, storyLimit),
     arrived = useArrived()
-  const groups = new Map<string, Post[]>()
-  for (const p of items) {
-    const key = p.channel.id + day(p)
-    groups.set(key, [...(groups.get(key) ?? []), p])
-  }
-  const list = [...groups.values()]
-    .map((g) => ({ p: g.find((p) => !marks[p.id]?.seen) ?? g[0], seen: g.every((p) => marks[p.id]?.seen) }))
-    .sort((a, b) => Number(a.seen) - Number(b.seen))
+  const list = storyRings(items, prefs.groups, (p) => !!marks[p.id]?.seen)
   return list.length ? (
     <section className="stories" aria-label="Story">
       {(arrived ? list : list.slice(0, 7)).map(({ p, seen }) => (
@@ -462,7 +461,7 @@ function Stories() {
 }
 export function Feed() {
   const { busy, fresh, showNew, source, leave, channels, mix, renew } = useSession(),
-    rows = useRows({ mode: 'feed' }, 18, { order: 'acak', stamp: mix.feed, lead: mix.lead }),
+    rows = useRows({ mode: 'feed' }, feedStep, { order: 'acak', stamp: mix.feed, lead: mix.lead }),
     [broken, noPhoto] = useState(false),
     arrived = useArrived()
   return (
@@ -552,7 +551,7 @@ export function Detail({ id }: { id: string }) {
   )
 }
 export function Continue({ compact = false }: { compact?: boolean }) {
-  const { marks } = useSession()
+  const marks = useMarks()
   const ids = Object.keys(marks)
     .filter((id) => marks[id].progress)
     .sort((a, b) => marks[b].progress!.updated - marks[a].progress!.updated)

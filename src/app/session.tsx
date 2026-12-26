@@ -1,4 +1,14 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import {
+  createContext,
+  startTransition,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import {
   defaults,
@@ -19,6 +29,7 @@ import {
   type SyncResult,
 } from '../data/db'
 import brand from './brand.json'
+import { Store, usePick } from './store'
 import { shuffle } from '../features/queue'
 import { collectFaces, savedFaces, type Faces } from '../data/faces'
 export const appName = import.meta.env.VITE_APP_NAME || brand.name
@@ -31,7 +42,7 @@ type SessionProps = {
 }
 function useArchive({ source, leave, notify }: SessionProps) {
   const [prefs, setPrefs] = useState(defaults),
-    [marks, setMarks] = useState<Marks>({}),
+    [marks] = useState(() => new Store<Marks>({})),
     [channels, setChannels] = useState<Channel[]>([])
   const [ready, setReady] = useState(false),
     [busy, setBusy] = useState(''),
@@ -58,32 +69,29 @@ function useArchive({ source, leave, notify }: SessionProps) {
     ])
     if (source.signal.aborted) return
     setPrefs(saved ?? defaults)
-    setMarks(local)
+    marks.set(local)
     setChannels(creators)
     setReady(true)
     setVersion((v) => v + 1)
-  }, [source, db])
+  }, [source, db, marks])
   useEffect(() => {
     refresh().catch(() => {
       setReady(true)
       failure()
     })
   }, [refresh, failure])
-  const markRef = useRef(marks)
-  markRef.current = marks
   const mark = useCallback(
     (id: string, change: Mark) => {
       if (source.signal.aborted) return
-      const prev = markRef.current[id],
+      const prev = marks.value[id],
         next = { ...prev, ...change }
-      markRef.current = { ...markRef.current, [id]: next }
-      setMarks(markRef.current)
+      marks.set({ ...marks.value, [id]: next })
       db.put('marks', next, id).catch(() => {
-        setMarks((old) => (old[id] === next ? { ...old, [id]: prev } : old))
+        if (marks.value[id] === next) marks.set({ ...marks.value, [id]: prev })
         failure()
       })
     },
-    [db, failure, source],
+    [db, failure, source, marks],
   )
   const [saving, pending] = useState(false)
   const settings = (patch: Partial<Prefs>) => {
@@ -99,7 +107,7 @@ function useArchive({ source, leave, notify }: SessionProps) {
   }
   const clearHistory = async () => {
     const tx = db.transaction('marks', 'readwrite')
-    for (const [id, m] of Object.entries(marks))
+    for (const [id, m] of Object.entries(marks.value))
       void tx.store.put({ ...m, seen: undefined, progress: undefined }, id)
     try {
       await tx.done
@@ -186,21 +194,21 @@ function useArchive({ source, leave, notify }: SessionProps) {
     mq.addEventListener('change', update)
     return () => mq.removeEventListener('change', update)
   }, [prefs.theme])
-  const [faces, setFaces] = useState<Faces>({})
+  const [faces] = useState(() => new Store<Faces>({}))
   const social = !!source.direct && prefs.webFaces !== false
   const roster = useRef(channels)
   roster.current = channels
   useEffect(() => {
     if (!social) {
-      setFaces({})
+      faces.set({})
       return
     }
     const abort = new AbortController()
     savedFaces(abort.signal)
-      .then(setFaces)
+      .then((all) => faces.set(all))
       .catch(() => {})
     return () => abort.abort()
-  }, [social])
+  }, [social, faces])
   const amount = channels.length
   useEffect(() => {
     if (!social || !amount || prefs.saver) return
@@ -209,7 +217,7 @@ function useArchive({ source, leave, notify }: SessionProps) {
     const timer = setTimeout(
       () =>
         void collectFaces(roster.current, abort.signal, (key, version) =>
-          setFaces((f) => ({ ...f, [key]: version })),
+          faces.set({ ...faces.value, [key]: version }),
         ),
       5000,
     )
@@ -217,17 +225,18 @@ function useArchive({ source, leave, notify }: SessionProps) {
       clearTimeout(timer)
       abort.abort()
     }
-  }, [social, amount, prefs.saver])
+  }, [social, amount, prefs.saver, faces])
+  const memo = memory.current
+  // Bagian yang jarang berubah dipisah, supaya puluhan kartu tidak ikut digambar ulang saat sinkronisasi.
+  const core = useMemo(
+    () => ({ source, leave, notify, prefs, marks, mark, faces, memory: memo }),
+    [source, leave, notify, prefs, marks, mark, faces, memo],
+  )
   return {
-    faces,
-    source,
-    leave,
-    notify,
-    prefs,
+    core,
+    ...core,
     settings,
     saving,
-    marks,
-    mark,
     channels,
     ready,
     busy,
@@ -236,7 +245,6 @@ function useArchive({ source, leave, notify }: SessionProps) {
     sync,
     refresh,
     version,
-    memory: memory.current,
     mix,
     order,
     setOrder,
@@ -256,20 +264,30 @@ function useArchive({ source, leave, notify }: SessionProps) {
     },
   }
 }
+const Core = createContext<ReturnType<typeof useArchive>['core'] | null>(null)
 const Context = createContext<ReturnType<typeof useArchive> | null>(null)
 export function Session(props: SessionProps) {
   const state = useArchive(props)
   return (
-    <Context.Provider value={state}>
-      {state.ready ? props.children : <div className="empty">Membuka arsip…</div>}
-    </Context.Provider>
+    <Core.Provider value={state.core}>
+      <Context.Provider value={state}>
+        {state.ready ? props.children : <div className="empty">Membuka arsip…</div>}
+      </Context.Provider>
+    </Core.Provider>
   )
 }
 export function useSession() {
   return useContext(Context)!
 }
+/** Untuk kartu dan media: tidak berubah saat sinkronisasi atau saat postingan lain ditandai. */
+export function useCore() {
+  return useContext(Core)!
+}
+export const useMark = (id: string) => usePick(useCore().marks, (all) => all[id]) as Mark | undefined
+export const useMarks = () => usePick(useCore().marks, (all) => all)
+export const useFace = (key: string) => usePick(useCore().faces, (all) => all[key])
 export function useRemember<T>(field: string, fallback: T) {
-  const { memory } = useSession()
+  const { memory } = useCore()
   const key = useLocation().key + ':' + field
   const [value, set] = useState<T>(() => (memory.has(key) ? (memory.get(key) as T) : fallback))
   return [
@@ -310,7 +328,23 @@ function ordered(source: Source, filter: Filter, { order, stamp, lead = 0 }: Mix
 async function mixed(source: Source, filter: Filter, mix: Mix, version: number, count: number) {
   const ids = await ordered(source, filter, mix, version)
   const next: Cursor | undefined = ids.length > count ? ['', ''] : undefined
-  return { items: await postsByIds(source.db, ids.slice(0, count)), next }
+  const kept = keep(source, version),
+    want = ids.slice(0, count)
+  const read = new Map(
+    (
+      await postsByIds(
+        source.db,
+        want.filter((id) => !kept.has(id)),
+      )
+    ).map((p) => [p.id, p]),
+  )
+  return { items: want.map((id) => kept.get(id) ?? read.get(id)).filter((p) => !!p), next }
+}
+const known = new WeakMap<Source, { version: number; posts: Map<string, Post> }>()
+function keep(source: Source, version: number) {
+  let kept = known.get(source)
+  if (kept?.version !== version) known.set(source, (kept = { version, posts: new Map() }))
+  return kept.posts
 }
 type Rows = { items: Post[]; next?: Cursor; loading: boolean }
 const shelves = new WeakMap<Source, Map<string, { version: number; rows: Rows }>>()
@@ -327,7 +361,14 @@ async function readRows(source: Source, key: string, version: number, count: num
     mix && mix.order !== 'baru'
       ? await mixed(source, filter, mix, version, count)
       : await page(source.db, filter, undefined, count, signal)
-  const rows: Rows = { ...found, loading: false },
+  // Postingan yang sama memakai objek yang sama, jadi kartunya tidak digambar ulang saat daftar bertambah.
+  const kept = keep(source, version)
+  const items = found.items.map((p) => {
+    const old = kept.get(p.id)
+    if (!old) kept.set(p.id, p)
+    return old ?? p
+  })
+  const rows: Rows = { ...found, items, loading: false },
     map = shelf(source),
     slot = key + count
   map.delete(slot)
@@ -362,7 +403,7 @@ export function useRows(filter: Filter, limit = 18, mix?: Mix) {
     set((s) => ({ ...s, loading: true }))
     readRows(source, key, version, limit * pages, abort.signal)
       .then((r) => {
-        if (!abort.signal.aborted) set(r)
+        if (!abort.signal.aborted) startTransition(() => set(r))
       })
       .catch(() => {
         if (!abort.signal.aborted) set({ loading: false, items: [] })

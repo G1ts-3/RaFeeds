@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState, useCallback, type ReactNode, type TouchEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { ArrowLeft, Play, Pause, Volume2, VolumeX, Minimize, Maximize, X } from 'lucide-react'
-import { dateLabel, day, fmt, platforms, resume, video, type Post } from '../domain/model'
-import { usePost, useSession, useBack, useRows, useRemember } from '../app/session'
+import { dateLabel, day, fmt, platforms, profileKey, resume, video, type Post } from '../domain/model'
+import { useCore, useMark, usePost, useSession, useBack, useRows, useRemember } from '../app/session'
 import { Avatar, Empty, Header, Dialog } from '../ui/common'
 import { Picture, useMedia, MediaError } from '../ui/media'
-import { Actions, Author } from './feed'
+import { Actions, Author, storyLimit } from './feed'
 import { nextQueue, prepare, shuffle } from './queue'
 import { setMuted, useMuted } from '../ui/focus'
 import { reduced as calm, sideDrag, Track, useArrived } from '../ui/swipe'
@@ -16,12 +16,13 @@ function useSeen(p: Post, active = true) {
   }, [mark, p.id, active])
 }
 function Live({ p, from }: { p: Post; from?: number }) {
-  const { marks, mark, prefs } = useSession(),
+  const { mark, prefs } = useCore(),
+    m = useMark(p.id),
     ref = useRef<HTMLVideoElement>(null),
-    a = p.assets[Math.min(marks[p.id]?.slide ?? 0, p.assets.length - 1)]
+    a = p.assets[Math.min(m?.slide ?? 0, p.assets.length - 1)]
   // Membuka halaman ini sudah berarti ingin menonton, kecuali mode hemat data.
   const [start, setStart] = useState(!prefs.saver),
-    [at] = useState(() => from ?? resume(p, marks[p.id]))
+    [at] = useState(() => from ?? resume(p, m))
   const { src, error } = useMedia(a, start)
   const [failed, setFailed] = useState('')
   useSeen(p)
@@ -572,9 +573,11 @@ function Playlist({
   story,
   first = 0,
   from = 0,
+  days,
   more,
 }: {
   ids: string[]
+  days?: string[]
   story: boolean
   first?: number
   from?: number
@@ -622,8 +625,8 @@ function Playlist({
               next={next}
               prev={prev}
               hasPrev={i > 0}
-              index={i}
-              count={ids.length}
+              index={days ? i - days.indexOf(days[i]) : i}
+              count={days ? days.lastIndexOf(days[i]) - days.indexOf(days[i]) + 1 : ids.length}
             />
           )}
         </Panel>
@@ -673,20 +676,24 @@ function Clips({ first, from }: { first?: string; from?: number }) {
 }
 function StoryPlayer({ id }: { id: string }) {
   const back = useBack(),
-    single = usePost(id)
-  const rows = useRows({ mode: 'stories', channels: single.post ? [single.post.channel.id] : [] }, 72)
-  const ids = useMemo(
-    () =>
-      rows.items
-        .filter((p) => single.post && p.channel.id === single.post.channel.id && day(p) === day(single.post))
-        .reverse()
-        .map((p) => p.id),
-    [rows.items, single.post],
+    { channels, prefs } = useSession(),
+    single = usePost(id),
+    owner = single.post && profileKey(single.post.channel, prefs.groups)
+  const rows = useRows(
+    {
+      mode: 'stories',
+      channels: owner ? channels.filter((c) => profileKey(c, prefs.groups) === owner).map((c) => c.id) : [],
+    },
+    storyLimit,
   )
+  // Semua hari disambung dalam satu putaran, dari yang terlama. Garis di atas menghitung per hari.
+  const list = useMemo(() => [...rows.items].reverse(), [rows.items]),
+    ids = useMemo(() => list.map((p) => p.id), [list]),
+    days = useMemo(() => list.map(day), [list])
   if (single.loading) return null
   if (single.post?.kind !== 'story') return nothing(back)
   if (!ids.includes(id)) return rows.loading ? null : <Playlist ids={[id]} story />
-  return <Playlist ids={ids} first={ids.indexOf(id)} story />
+  return <Playlist ids={ids} first={ids.indexOf(id)} days={days} story />
 }
 function LivePlayer({ id, from }: { id: string; from?: number }) {
   const { post, loading } = usePost(id)

@@ -153,15 +153,36 @@ export function toAsset(row: NodeRow, preview?: string): Asset {
   }
 }
 export type RouteMap = Map<string, string>
-export function assemble(nodes: NodeRow[], routes: RouteMap = new Map()) {
+export function assemble(nodes: NodeRow[], routes?: RouteMap) {
+  const steps = assembling(nodes, routes)
+  for (;;) {
+    const step = steps.next()
+    if (step.done) return step.value
+  }
+}
+/** Hasil sama dengan `assemble`, tetapi memberi giliran ke layar agar gulir tidak tersendat. */
+export async function assembleSoftly(nodes: NodeRow[], routes?: RouteMap) {
+  const steps = assembling(nodes, routes)
+  let since = performance.now()
+  for (;;) {
+    const step = steps.next()
+    if (step.done) return step.value
+    if (performance.now() - since < 6) continue
+    await new Promise((done) => setTimeout(done))
+    since = performance.now()
+  }
+}
+function* assembling(nodes: NodeRow[], routes: RouteMap = new Map()) {
   const resolve = (...keys: string[]) => {
     const key = JSON.stringify(keys)
     if (!routes.has(key)) routes.set(key, crypto.randomUUID())
     return routes.get(key)!
   }
-  const files = new Map(
-    nodes.filter((f) => readable(f) && media.test(f.mimeType) && extensionOk(f)).map((f) => [f.id, f]),
-  )
+  const files = new Map<string, NodeRow>()
+  for (const f of nodes) {
+    yield
+    if (readable(f) && media.test(f.mimeType) && extensionOk(f)) files.set(f.id, f)
+  }
   const claimed = new Set<string>(),
     review = new Set<string>(),
     posts: Post[] = [],
@@ -184,6 +205,7 @@ export function assemble(nodes: NodeRow[], routes: RouteMap = new Map()) {
   }
   const candidates = new Map<string, NodeRow>()
   for (const f of nodes) {
+    yield
     if (!isSidecar(f.name)) continue
     const d = f.metadata
     if (!d || !readable(f)) {
@@ -199,6 +221,7 @@ export function assemble(nodes: NodeRow[], routes: RouteMap = new Map()) {
   for (const { metadata } of candidates.values())
     for (const a of metadata!.assets) owners.set(a.fileId, (owners.get(a.fileId) ?? 0) + 1)
   for (const [postId, f] of candidates) {
+    yield
     const d = f.metadata!
     const same = (file: NodeRow) =>
       file.roots.some((r) => f.roots.includes(r)) && !!file.parents?.some((par) => f.parents?.includes(par))
@@ -272,6 +295,7 @@ export function assemble(nodes: NodeRow[], routes: RouteMap = new Map()) {
   }
 
   for (const f of files.values()) {
+    yield
     if (claimed.has(f.id)) continue
     const avatarFor = f.mimeType.startsWith('image/') ? explicitAvatarHandle(f.name) : undefined
     if (avatarFor) {
@@ -318,6 +342,7 @@ export function assemble(nodes: NodeRow[], routes: RouteMap = new Map()) {
   }
 
   for (const group of groupedLegacy.values()) {
+    yield
     // Group uploads chronologically so parallel slide uploads stay together while later re-uploads split cleanly.
     group.sort(
       (a, b) =>
@@ -366,6 +391,7 @@ export function assemble(nodes: NodeRow[], routes: RouteMap = new Map()) {
   // Pick a verified image asset per channel (explicit avatar file or most recent suitable photo in archive).
   const bestAvatar = new Map<string, { asset: Asset; saved: string; preferred: boolean }>()
   for (const p of [...posts].sort((a, b) => b.saved.localeCompare(a.saved))) {
+    yield
     const c = p.channel
     const explicit = [...explicitAvatars.entries()].find(([k]) =>
       k.endsWith(':' + c.handle.toLowerCase()),

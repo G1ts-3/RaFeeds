@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { ImageOff, Film, Play, ExternalLink } from 'lucide-react'
-import { useSession } from '../app/session'
+import { useCore, useFace } from '../app/session'
 import type { Source } from '../data/db'
 import { faceKey, faceUrl } from '../data/faces'
 import { video, type Asset, type Channel, type Post } from '../domain/model'
@@ -64,8 +64,8 @@ export async function makeFace(file: File) {
   }
 }
 export function useAvatar(channel: Channel) {
-  const { source, prefs, faces } = useSession()
-  const version = faces[faceKey(channel)]
+  const { source, prefs } = useCore()
+  const version = useFace(faceKey(channel))
   const face = prefs.faces?.[channel.id] ?? (version ? faceUrl(channel, version) : undefined)
   const found = channel.avatarAsset
   // Cuplikan video hanya tersedia lewat pratinjau Drive di aplikasi Android.
@@ -98,7 +98,7 @@ export function useAvatar(channel: Channel) {
   return face || channel.avatar || (state.key === key ? state.src : undefined)
 }
 export function useMedia(asset: Asset | undefined, enabled = true, preview = false, width?: number) {
-  const { source } = useSession()
+  const { source } = useCore()
   const [state, set] = useState<{ src?: string; error?: string; key?: string }>({})
   const key = asset && JSON.stringify([asset.id, asset.version, preview, width])
   useEffect(() => {
@@ -130,29 +130,33 @@ export function useVisible(ref: RefObject<HTMLElement | null>, visible?: () => v
   useEffect(() => {
     const el = ref.current
     if (!el || !visible) return
-    let timer = 0
-    const reset = () => {
-      clearTimeout(timer)
-      timer = 0
-    }
+    let timer = 0,
+      shown = false
     const check = () => {
-      const r = el.getBoundingClientRect()
-      const portion = Math.min(innerHeight, r.bottom) - Math.max(0, r.top)
-      if (document.hidden || portion < 0.6 * Math.min(innerHeight, r.height)) reset()
-      else if (!timer) timer = window.setTimeout(visible, 2000)
+      clearTimeout(timer)
+      timer = shown && !document.hidden ? window.setTimeout(visible, 2000) : 0
     }
-    check()
-    window.addEventListener('scroll', check, { passive: true })
+    // Browser yang mengukur, jadi menggulir feed panjang tidak menghitung posisi tiap kartu.
+    const watch = new IntersectionObserver(
+      ([e]) => {
+        const now = e.intersectionRect.height >= 0.6 * Math.min(innerHeight, e.boundingClientRect.height)
+        if (now === shown) return
+        shown = now
+        check()
+      },
+      { threshold: [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1] },
+    )
+    watch.observe(el)
     document.addEventListener('visibilitychange', check)
     return () => {
-      reset()
-      window.removeEventListener('scroll', check)
+      clearTimeout(timer)
+      watch.disconnect()
       document.removeEventListener('visibilitychange', check)
     }
   }, [ref, visible])
 }
 export function MediaError({ a, error }: { a: Asset; error: string }) {
-  const { source } = useSession()
+  const { source } = useCore()
   const [result, show] = useState('')
   const active = useRef<AbortController | null>(null)
   useEffect(() => () => active.current?.abort(), [])
@@ -206,7 +210,7 @@ export function Picture({
 }) {
   const a = post.assets[index],
     clip = video(a)
-  const { prefs, source } = useSession(),
+  const { prefs, source } = useCore(),
     direct = !!source.direct
   const ref = useRef<HTMLSpanElement>(null),
     [original, setOriginal] = useState(false),

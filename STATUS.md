@@ -146,6 +146,15 @@ Belum diuji langsung di Samsung A15 atau Android 15.
 - `src/app/App.tsx` dipecah menjadi `Shell` (bilah menu, tetap terpasang) dan `Page` (dipasang ulang per halaman). `src/ui/nav.tsx` selalu menganimasikan lensa dari posisi yang terlihat.
 - Hasil: 23 unit dan 14 E2E Chromium lulus, termasuk uji arah lensa per frame. Di Redmi, 8 perpindahan lewat ketukan dan geseran tanpa gerakan mundur, dan rekaman layar diperiksa per frame. Samsung A15 belum diuji.
 
+## Versi 0.7.0 · satu Story per profil, bilah menu menutup saat digulir (26 Desember 2026)
+
+- Story: `profileKey` dan `storyRings` di `src/domain/model.ts` menggabungkan story per profil. Akun tertaut dihitung satu profil. `StoryPlayer` memutar semua story profil itu berurutan menurut waktu. Di Redmi: dari 29 lingkaran untuk 6 kanal menjadi 20 lingkaran, semuanya unik.
+- `src/ui/nav.tsx` dan `src/style.css`: bilah menu menutup setelah 28 px ke bawah dan terbuka setelah 14 px ke atas, hanya lewat input pengguna dan pada lebar sampai 599 px. Header digeser dengan `transform`.
+- Gulir: tanda dan foto profil pindah ke `src/app/store.ts` agar satu perubahan tidak menggambar ulang semua kartu. Deteksi kartu terlihat memakai `IntersectionObserver`.
+- Penyusunan arsip dipecah: `assembleSoftly` memberi giliran ke layar tiap 6 ms, `allNodes` dan `replacePosts` membaca per potongan. Tugas terlama saat arsip disusun ulang turun dari 887 ms menjadi 73 ms.
+- Hasil: 26 unit dan 15 E2E Chromium lulus, bundel aplikasi dan RangeStream lulus. Di Redmi (Android 12) lebar bilah 369→64→369 px dalam sekitar 310 ms, tanpa gerakan mundur dan tanpa tugas panjang. Jeda antar-frame terlama 49 ms.
+- Belum diuji: Samsung A15 (Android 15), E2E WebKit, dan pemasangan pembaruan dari dalam aplikasi.
+
 ## Pekerjaan lanjutan
 
 Konfigurasi Drive hanya melalui `.env.local` sesuai [panduan setup](docs/13-SETUP-RILIS.md). Scope awal drive.file tidak dinaikkan otomatis. Gunakan folder Kreator yang sudah ditinjau. Folder campuran dan Ruang Oshi tidak didukung. File tanpa bukti kanal ditampilkan dalam daftar tinjauan. Perbaikan pemetaan file tak dikenal secara manual masih terbatas. Cakupan perubahan Drive, konflik metadata lanjutan, pemulihan posisi setelah otorisasi ulang, dan pembaruan bertahap pada arsip besar masih perlu validasi.

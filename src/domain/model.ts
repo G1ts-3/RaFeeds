@@ -134,3 +134,20 @@ export function mergeMarks(list: Mark[]): Mark {
     slide: best?.slide,
   }
 }
+/** Kanal yang dihubungkan, atau akun yang sama dari folder lain, dihitung satu profil. */
+export const profileKey = (c: Channel, groups: string[][]) =>
+  groups.find((g) => g.includes(c.id))?.[0] ?? c.platform + ':' + c.handle.toLowerCase()
+/** Satu lingkaran Story per profil. `items` terurut dari yang terbaru. */
+export function storyRings(items: Post[], groups: string[][], seen: (p: Post) => boolean) {
+  const rings = new Map<string, Post[]>()
+  for (const p of items) {
+    const key = profileKey(p.channel, groups),
+      ring = rings.get(key)
+    if (!ring) rings.set(key, [p])
+    else if (day(ring[0]) === day(p)) ring.unshift(p)
+  }
+  // Dibuka dari Story pertama yang belum dilihat pada hari terbarunya.
+  return [...rings.values()]
+    .map((ring) => ({ p: ring.find((p) => !seen(p)) ?? ring[0], seen: ring.every(seen) }))
+    .sort((a, b) => Number(a.seen) - Number(b.seen))
+}

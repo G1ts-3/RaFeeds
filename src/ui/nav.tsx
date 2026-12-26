@@ -61,6 +61,75 @@ export function GlassNav({
     },
     [seen],
   )
+  const unfold = useRef(() => {})
+  // Digulir ke bawah: header naik dan bilah menutup ke kiri. Digulir ke atas: keduanya kembali.
+  useEffect(() => {
+    const el = root.current!
+    const narrow = matchMedia('(max-width: 599px)')
+    let y = scrollY,
+      turn = y,
+      down = false,
+      byHand = false,
+      folded = false
+    const set = (on: boolean) => {
+      if (folded === on) return
+      folded = on
+      const main = document.querySelector<HTMLElement>('main')
+      if (main) main.toggleAttribute('data-tucked', on)
+      if (on) {
+        const all = [...el.querySelectorAll<HTMLElement>('a[data-tab]')],
+          pin = all[Math.max(0, goal.current, latest.current.index)]
+        all.forEach((a) => a.toggleAttribute('data-pin', a === pin))
+        el.style.setProperty('--shut', el.offsetHeight - el.offsetWidth + 'px')
+        el.style.setProperty(
+          '--home',
+          el.offsetHeight / 2 - el.clientLeft - pin.offsetLeft - pin.offsetWidth / 2 + 'px',
+        )
+      }
+      el.classList.toggle('mini', on)
+    }
+    const scroll = () => {
+      const now = scrollY,
+        step = now - y
+      y = now
+      if (!step || !byHand) return
+      if (step > 0 !== down) {
+        down = step > 0
+        turn = now - step
+      }
+      if (now < 70) set(false)
+      else if (down && now - turn > 28 && narrow.matches && !el.classList.contains('held')) set(true)
+      else if (!down && turn - now > 14) set(false)
+    }
+    // Posisi yang dipulihkan aplikasi sendiri tidak dihitung sebagai guliran.
+    const hand = () => (byHand = true)
+    const show = (e: FocusEvent) => {
+      if ((e.target as HTMLElement).matches?.(':focus-visible')) set(false)
+    }
+    unfold.current = () => {
+      set(false)
+      byHand = false
+      y = turn = scrollY
+      down = false
+    }
+    const wide = () => set(false)
+    window.addEventListener('scroll', scroll, { passive: true })
+    window.addEventListener('touchmove', hand, { passive: true })
+    window.addEventListener('wheel', hand, { passive: true })
+    window.addEventListener('keydown', hand)
+    window.addEventListener('focusin', show)
+    window.addEventListener('resize', wide)
+    return () => {
+      document.querySelector('main')?.removeAttribute('data-tucked')
+      window.removeEventListener('scroll', scroll)
+      window.removeEventListener('touchmove', hand)
+      window.removeEventListener('wheel', hand)
+      window.removeEventListener('keydown', hand)
+      window.removeEventListener('focusin', show)
+      window.removeEventListener('resize', wide)
+    }
+  }, [])
+  useLayoutEffect(() => unfold.current(), [path])
   useLayoutEffect(() => {
     root.current!.classList.remove('going')
     root.current!.querySelectorAll('.under').forEach((l) => l.classList.remove('under'))
@@ -101,7 +170,7 @@ export function GlassNav({
       if (!frame) frame = requestAnimationFrame(paint)
     }
     const start = (e: TouchEvent) => {
-      if (e.touches.length > 1 || !glass.offsetWidth || reduced()) return
+      if (e.touches.length > 1 || !glass.offsetWidth || reduced() || el.classList.contains('mini')) return
       if (!(e.target as HTMLElement).closest('a[data-tab]')) return
       clearTimeout(wait)
       box = el.getBoundingClientRect()
@@ -159,6 +228,9 @@ export function GlassNav({
   }, [glide, seen])
   return (
     <nav ref={root}>
+      <span className="pane" aria-hidden="true">
+        <span className="glass" />
+      </span>
       <span ref={lens} className="lens" aria-hidden="true" style={{ opacity: index < 0 ? 0 : undefined }} />
       {before}
       {items.map(([url, label, Icon]) => (
@@ -171,7 +243,8 @@ export function GlassNav({
           onClick={(e) => {
             if (e.ctrlKey || e.metaKey || e.shiftKey) return
             e.preventDefault()
-            go(url)
+            if (root.current!.classList.contains('mini')) unfold.current()
+            else go(url)
           }}
         >
           <Icon />

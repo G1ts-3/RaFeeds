@@ -1,5 +1,15 @@
 # Catatan perubahan
 
+## v0.7.0
+
+### Ditambahkan
+- Bilah menu menutup ke kiri menjadi satu ikon halaman saat digulir ke bawah, lalu terbuka lagi saat digulir ke atas atau ikonnya diketuk.
+- Header menghilang saat digulir ke bawah dan muncul lagi saat digulir ke atas.
+
+### Diperbaiki
+- Story di Beranda hanya punya satu lingkaran untuk tiap profil. Semua story profil itu diputar berurutan di dalamnya.
+- Gulir lebih mulus. Aplikasi tidak lagi tersendat saat ada file baru di Drive dan daftar arsip disusun ulang.
+
 ## v0.6.1
 
 ### Diperbaiki

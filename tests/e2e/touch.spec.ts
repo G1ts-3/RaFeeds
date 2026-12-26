@@ -232,3 +232,79 @@ test('F11 · bilah menu tetap terpasang dan lensa tidak mundur', async ({ page, 
   }
   await expect(page.locator('nav[data-asli]')).toHaveCount(1)
 })
+test('F12 · header dan bilah menu menutup saat digulir', async ({ page, context, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Injeksi sentuhan menggunakan CDP Chromium.')
+  const cdp = await context.newCDPSession(page)
+  const drag = async (dy: number) => {
+    const y = dy < 0 ? 600 : 250
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 30, y }] })
+    for (let i = 1; i <= 12; i++) {
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: 30, y: y + (dy * i) / 12 }],
+      })
+      await page.waitForTimeout(16)
+    }
+    await page.waitForTimeout(120)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  }
+  // Lebar kaca yang terlihat dan letak header di setiap frame.
+  const record = () =>
+    page.evaluate(
+      () =>
+        new Promise<number[][]>((done) => {
+          const all: number[][] = [],
+            begin = performance.now()
+          const step = () => {
+            const nav = document.querySelector('nav')!.getBoundingClientRect()
+            all.push([
+              document.querySelector('.glass')!.getBoundingClientRect().right - nav.left,
+              document.querySelector('.bar')!.getBoundingClientRect().bottom,
+            ])
+            if (performance.now() - begin < 1300) requestAnimationFrame(step)
+            else done(all)
+          }
+          step()
+        }),
+    )
+  const oneWay = (list: number[][], way: number) =>
+    list.forEach((v, i) => i && v.forEach((n, k) => expect((n - list[i - 1][k]) * way).toBeGreaterThan(-1)))
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Coba demo' }).tap()
+  await page.locator('article').first().waitFor()
+  await page.waitForTimeout(400)
+  const nav = page.locator('nav'),
+    full = (await nav.boundingBox())!.width
+  let track = record()
+  await drag(-350)
+  let seen = await track
+  oneWay(seen, -1)
+  expect(seen.at(-1)![0]).toBeCloseTo(64, 0)
+  expect(seen.at(-1)![1]).toBeLessThanOrEqual(0)
+  const icon = (await page.locator('nav [data-pin] svg').boundingBox())!,
+    box = (await nav.boundingBox())!
+  expect(Math.abs(icon.x + icon.width / 2 - box.x - 32)).toBeLessThan(1.5)
+  expect(Math.abs(icon.y + icon.height / 2 - box.y - 32)).toBeLessThan(2.5)
+  track = record()
+  await drag(120)
+  seen = await track
+  oneWay(seen, 1)
+  expect(seen.at(-1)![0]).toBeCloseTo(full, 0)
+  expect(seen.at(-1)![1]).toBeGreaterThan(50)
+  // Ikon yang tersisa membuka bilah lagi tanpa memindah halaman atau menggulir.
+  await drag(-300)
+  await expect(nav).toHaveClass(/mini/)
+  await page.waitForTimeout(450)
+  const y = await page.evaluate(() => scrollY)
+  await page.locator('nav [data-pin]').tap()
+  await expect(nav).not.toHaveClass(/mini/)
+  await page.waitForTimeout(450)
+  expect(await page.evaluate(() => scrollY)).toBe(y)
+  await drag(-200)
+  await expect(nav).toHaveClass(/mini/)
+  await page.locator('nav [data-pin]').tap()
+  await page.waitForTimeout(450)
+  await page.getByRole('link', { name: 'Jelajah', exact: true }).tap()
+  await expect(page).toHaveURL(/jelajah$/)
+  await expect(nav).not.toHaveClass(/mini/)
+})

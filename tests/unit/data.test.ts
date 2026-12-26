@@ -4,11 +4,12 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { openDB } from 'idb'
 import { database, namespace, replacePosts, page, closeDB } from '../../src/data/db'
 import { fixture } from '../../src/data/demo'
-import { resume, match, mergeMarks, type Scope } from '../../src/domain/model'
+import { resume, match, mergeMarks, storyRings, type Post, type Scope } from '../../src/domain/model'
 import {
   legacy,
   parseMetadata,
   assemble,
+  assembleSoftly,
   folder,
   type FileRow,
   type NodeRow,
@@ -243,6 +244,27 @@ describe('D01 D02 S02 · aturan impor', () => {
     expect(mergeMarks([{ saved: true }, { favorite: true }])).toMatchObject({ favorite: true, saved: true })
     expect(assemble([files[0], sidecar]).posts[0].missing).toBe(1)
   })
+  it('penyusunan bertahap sama dengan sekaligus', async () => {
+    const files = [sidecar, ...Array.from({ length: 700 }, (_, i) => row('f' + i)), row('first')]
+    const whole = assemble(files)
+    const soft = await assembleSoftly(files, new Map(whole.routes))
+    expect(soft).toEqual(whole)
+    expect(soft.posts.length).toBeGreaterThan(700)
+  })
+  it('arsip lebih besar dari satu potongan diganti tanpa sisa', async () => {
+    const db = await database(scope('potongan'))
+    const { posts } = assemble(Array.from({ length: 350 }, (_, i) => row('f' + i)))
+    await replacePosts(db, posts)
+    expect(await db.count('posts')).toBe(350)
+    const next = posts.slice(120).map((p, i) => (i % 50 ? p : { ...p, caption: 'baru', saved: seed.savedAt }))
+    const extra = assemble([row('tambahan')]).posts
+    await replacePosts(db, [...next, ...extra])
+    const ids = [...next, ...extra].map((p) => p.id).sort()
+    expect((await db.getAllKeys('posts')).sort()).toEqual(ids)
+    expect((await db.getAll('search')).map((r) => r.id).sort()).toEqual(ids)
+    expect((await db.getAll('posts')).filter((p) => p.caption === 'baru')).toHaveLength(5)
+    db.close()
+  })
   it('tolak parent, ruang dan tipe yang bertentangan', () => {
     for (const other of [
       { ...row('first'), roots: ['other'] },
@@ -351,6 +373,30 @@ describe('D03–06 · simulator perubahan', () => {
       expect.objectContaining({ method: 'GET', cache: 'no-store' }),
     )
   })
+})
+it('F03 · satu lingkaran Story per profil', () => {
+  const base = fixture().find((p) => p.kind === 'story')!
+  const story = (id: string, channel: string, handle: string, saved: string): Post => ({
+    ...base,
+    id,
+    saved,
+    channel: { ...base.channel, id: channel, handle },
+  })
+  const items = [
+    story('a4', 'a', 'nara', '2026-12-12T05:00:00Z'),
+    story('b1', 'b', 'bima', '2026-12-12T04:00:00Z'),
+    story('a3', 'a', 'nara', '2026-12-12T03:00:00Z'),
+    story('a2', 'a2', 'Nara', '2026-12-11T03:00:00Z'),
+    story('c1', 'c', 'nara.dua', '2026-12-10T03:00:00Z'),
+    story('a1', 'a', 'nara', '2026-12-09T03:00:00Z'),
+  ]
+  const ids = (groups: string[][], seen: string[] = []) =>
+    storyRings(items, groups, (p) => seen.includes(p.id)).map((r) => r.p.id + (r.seen ? '*' : ''))
+  // Hari berbeda dan akun yang sama dari folder lain tetap satu lingkaran.
+  expect(ids([])).toEqual(['a3', 'b1', 'c1'])
+  expect(ids([], ['a3'])).toEqual(['a4', 'b1', 'c1'])
+  expect(ids([], ['a3', 'a4'])).toEqual(['b1', 'c1', 'a3*'])
+  expect(ids([['b', 'c']])).toEqual(['a3', 'b1'])
 })
 it('V01 · urutan acak murni, pembuka berganti', () => {
   const ids = ['a', 'b', 'c', 'd', 'e']

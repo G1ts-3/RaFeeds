@@ -16,7 +16,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import { type Filter, type Channel, normalized, platforms } from '../domain/model'
-import { usePost, useRemember, useRows, useSession, isDrive } from '../app/session'
+import { useMarks, usePost, useRemember, useRows, useSession, isDrive } from '../app/session'
 import { Avatar, Dialog, Header, Empty, Pager } from '../ui/common'
 import { Picture } from '../ui/media'
 import { Card, Continue, Grid } from './feed'
@@ -355,7 +355,8 @@ const tabs = [
   ['Riwayat', History],
 ] as const
 export function Library() {
-  const { marks, clearHistory } = useSession(),
+  const { clearHistory } = useSession(),
+    marks = useMarks(),
     [tab, setTab] = useRemember('tab', 0),
     [confirm, setConfirm] = useState(false)
   const field = (['favorite', 'saved', 'seen'] as const)[tab]

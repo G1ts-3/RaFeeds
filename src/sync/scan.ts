@@ -8,7 +8,7 @@ import {
   type FileRow,
   type NodeRow,
 } from '../domain/importer'
-import type { DB } from '../data/db'
+import { allNodes, type DB } from '../data/db'
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -132,7 +132,7 @@ export async function scan(
     return { nodes: [...rows.values()], limited: false, unchanged: false }
   }
   if (!rebuild && !resume && saved?.fingerprint === fingerprint && !saved.limited) {
-    const current = new Map(((await db.getAll('nodes')) as NodeRow[]).map((n) => [n.id, n]))
+    const current = new Map(((await allNodes(db)) as NodeRow[]).map((n) => [n.id, n]))
     try {
       const change = await delta(saved.cursor, current)
       if (!change.dirty) {
