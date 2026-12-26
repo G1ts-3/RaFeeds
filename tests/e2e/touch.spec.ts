@@ -23,9 +23,15 @@ test('F02 V01 V04 · sentuhan, tahan, gerakan dikurangi', async ({ page, context
   await page.goto('/')
   await page.getByRole('button', { name: 'Coba demo' }).tap()
   await expect(page.locator('[data-post=A]')).toBeVisible()
-  await swipe(330, 320, -260, 4)
-  await expect(page.locator('[data-post=A] .badge')).toHaveText('2/4')
-  await page.waitForTimeout(500)
+  // Geser antar foto di layar penuh.
+  await page.locator('[data-post=A] .mediaBtn').first().tap()
+  const box = page.getByRole('dialog', { name: 'Media layar penuh' })
+  await expect(box).toContainText('1/4')
+  await page.waitForTimeout(300)
+  await swipe(330, 420, -260, 4)
+  await expect(box).toContainText('2/4')
+  await page.goBack()
+  await expect(box).toHaveCount(0)
   const avatar = await page.locator('.stories a').first().boundingBox()
   await cdp.send('Input.dispatchTouchEvent', {
     type: 'touchStart',
@@ -71,6 +77,46 @@ test('F02 V01 V04 · sentuhan, tahan, gerakan dikurangi', async ({ page, context
   await page.getByRole('link', { name: 'Video', exact: true }).click()
   await expect(page.locator('.viewer .playBadge')).toBeVisible()
   await expect(page.locator('video')).toHaveCount(0)
+})
+test('F10 · tahan dengan jari, guliran tidak memicu pratinjau', async ({ page, context, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Injeksi sentuhan menggunakan CDP Chromium.')
+  const cdp = await context.newCDPSession(page)
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x = 0, y = 0) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Coba demo' }).tap()
+  await page.getByRole('link', { name: 'Jelajah', exact: true }).tap()
+  await page.locator('[data-tile=A]').waitFor()
+  await page.waitForTimeout(500)
+  await page.locator('[data-tile=A]').scrollIntoViewIfNeeded()
+  const r = (await page.locator('[data-tile=A]').boundingBox())!,
+    x = r.x + r.width / 2,
+    y = r.y + r.height / 2
+  const box = page.getByRole('dialog', { name: 'Pratinjau postingan' })
+  await touch('touchStart', x, y)
+  for (let i = 1; i <= 5; i++) await touch('touchMove', x, y - i * 12)
+  await page.waitForTimeout(600)
+  await expect(box).toHaveCount(0)
+  for (let i = 5; i >= 0; i--) await touch('touchMove', x, y - i * 12)
+  await touch('touchEnd')
+  await page.waitForTimeout(300)
+  await expect(page).toHaveURL(/jelajah$/)
+  await touch('touchStart', x, y)
+  await expect(box).toBeVisible()
+  const top = await page.evaluate(() => scrollY)
+  // Geseran saat jari masih menahan tidak memindah menu atau menggulir halaman.
+  for (let i = 1; i <= 8; i++) {
+    await touch('touchMove', x - i * 12, y - i * 10)
+    await page.waitForTimeout(16)
+  }
+  await touch('touchEnd')
+  await page.waitForTimeout(400)
+  await expect(box).toBeVisible()
+  await expect(page).toHaveURL(/jelajah$/)
+  expect(await page.evaluate(() => scrollY)).toBe(top)
+  await box.getByRole('button', { name: 'Favorit' }).tap()
+  await expect(box).toHaveCount(0)
+  await expect(page).toHaveURL(/jelajah$/)
 })
 test('F09 · tarik untuk mengacak, cubit dan ketuk dua kali', async ({ page, context, browserName }) => {
   test.skip(browserName !== 'chromium', 'Injeksi sentuhan menggunakan CDP Chromium.')

@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { useNavigate } from 'react-router'
 import { X } from 'lucide-react'
 import { resume, video, type Asset, type Post } from '../domain/model'
 import { useSession } from '../app/session'
 import { MediaError, Picture, useMedia } from '../ui/media'
-import { refocus } from '../ui/focus'
+import { useOverlay } from '../ui/overlay'
 import { Actions, Author } from './feed'
 function Clip({ p, a, active, from }: { p: Post; a: Asset; active: boolean; from?: number }) {
   const { marks, mark } = useSession(),
@@ -71,35 +70,14 @@ export function Lightbox({
   origin: string
   close: (index: number) => void
 }) {
-  const nav = useNavigate(),
-    root = useRef<HTMLDivElement>(null),
+  const root = useRef<HTMLDivElement>(null),
     strip = useRef<HTMLDivElement>(null),
     [at, setAt] = useState(index),
-    now = useRef(index),
-    target = useRef<string>(undefined),
-    done = useRef(close)
-  done.current = close
-  now.current = at
-  const back = useCallback(() => window.history.back(), [])
+    back = useOverlay(() => close(at))
   useLayoutEffect(() => {
     strip.current!.scrollLeft = index * strip.current!.clientWidth
     root.current!.focus({ preventScroll: true })
   }, [index])
-  // Tombol kembali HP menutup foto tanpa meninggalkan halaman di bawahnya.
-  useEffect(() => {
-    if (!window.history.state?.overlay)
-      window.history.pushState({ ...window.history.state, overlay: true }, '')
-    const pop = () => {
-      done.current(now.current)
-      if (target.current) nav(target.current)
-    }
-    window.addEventListener('popstate', pop)
-    refocus()
-    return () => {
-      window.removeEventListener('popstate', pop)
-      refocus()
-    }
-  }, [nav])
   useEffect(() => {
     const el = root.current!,
       row = strip.current!
@@ -233,7 +211,7 @@ export function Lightbox({
               <Clip p={p} a={a} active={n === at} from={n === index ? from : undefined} />
             ) : (
               <div className="zoom">
-                <Picture post={p} index={n} eager />
+                <Picture post={p} index={n} tile={p.assets.length > 1} eager />
                 <Picture post={p} index={n} eager full />
               </div>
             )}
@@ -241,7 +219,7 @@ export function Lightbox({
         ))}
       </div>
       <div className="lightTop">
-        <button className="icon" aria-label="Tutup" onClick={back}>
+        <button className="icon" aria-label="Tutup" onClick={() => back()}>
           <X />
         </button>
         {p.assets.length > 1 && (
@@ -257,8 +235,7 @@ export function Lightbox({
           if (!link) return
           e.preventDefault()
           e.stopPropagation()
-          target.current = link.getAttribute('href') ?? undefined
-          back()
+          back(link.getAttribute('href') ?? undefined)
         }}
       >
         <Author p={p} />

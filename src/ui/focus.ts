@@ -18,7 +18,7 @@ function shown(el: HTMLElement) {
   }
 }
 function pick() {
-  if (document.hidden || document.querySelector('.lightbox, dialog[open]')) return choose()
+  if (document.hidden || document.querySelector('.lightbox, .peek, dialog[open]')) return choose()
   let best: Entry | undefined,
     near = Infinity
   for (const e of entries) {

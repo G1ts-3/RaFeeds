@@ -7,7 +7,7 @@
 <a href="https://github.com/G1ts-3/RaFeeds/releases/latest"><img src="assets/download.gif" alt="Unduh RaFeeds" width="420"></a>
 
 ![Android](https://img.shields.io/badge/ANDROID-8.0%2B-75E2BF?style=flat-square&labelColor=101315)
-![Versi](https://img.shields.io/badge/VERSI-0.5.1-FFC85A?style=flat-square&labelColor=101315)
+![Versi](https://img.shields.io/badge/VERSI-0.6.0-FFC85A?style=flat-square&labelColor=101315)
 ![React](https://img.shields.io/badge/REACT-19%20%2F%20TYPESCRIPT-7CC4FF?style=flat-square&labelColor=101315)
 ![Drive](https://img.shields.io/badge/GOOGLE%20DRIVE-HANYA%20DIBACA-FF9CC8?style=flat-square&labelColor=101315)
 
@@ -23,14 +23,14 @@
 
 | Halaman | Isinya |
 | :--- | :--- |
-| **Beranda** | Postingan acak dari semua akun, story di atas, video berputar saat kamu berhenti di situ |
+| **Beranda** | Postingan acak dari semua akun dengan grid foto ala X, story di atas, video berputar saat kamu berhenti di situ |
 | **Jelajah** | Grid semua arsip, pencarian, filter, dan urutan Acak / Terbaru / Terlama |
 | **Video** | Video vertikal satu per satu, selalu dengan urutan baru |
 | **Koleksi** | Favorit, simpanan, riwayat, dan video yang belum selesai ditonton |
 
 <img src="assets/flow.gif" alt="Media sosial disimpan RaKeepsake ke Drive, lalu ditonton di RaFeeds" width="100%">
 
-<img src="assets/layar.webp" alt="Beranda, foto layar penuh, Video, dan Jelajah di RaFeeds" width="100%">
+<img src="assets/layar.webp" alt="Beranda dengan grid foto, pratinjau saat ditahan, Video, dan Jelajah di RaFeeds" width="100%">
 
 <div align="center"><sub>Tangkapan layar memakai data contoh bawaan.</sub></div>
 
@@ -61,13 +61,19 @@ Belum punya arsip? Pilih **Coba demo** untuk melihat aplikasinya tanpa akun Goog
 ## 🕹️ Fitur
 
 **🏠 Beranda**
-- Ketuk foto untuk membuka layar penuh, geser untuk slide lain, tarik ke bawah untuk menutup.
+- Dua sampai empat foto tampil sekaligus dalam grid seperti X. Kalau lebih, sisanya ditandai `+N`.
+- Ketuk foto untuk membuka layar penuh, geser untuk foto lain, tarik ke bawah untuk menutup.
+- Caption ikut tampil bila RaKeepsake menyimpannya di nama file (v0.3.16 ke atas). Ketuk caption untuk membuka postingannya.
 - Video yang sedang di tengah layar berputar tanpa suara. Ketuk untuk menonton penuh dengan suara.
 - Tarik ke bawah atau ketuk tombol muat ulang untuk mengacak lagi.
 
 **🎬 Video, Story & Live**
 - Geser atas dan bawah untuk pindah video. Dua video berikutnya sudah disiapkan lebih dulu.
 - Rekaman live panjang dialirkan langsung dari Drive dan bisa dilanjutkan dari posisi terakhir.
+
+**👆 Tahan untuk pratinjau**
+- Tahan postingan di Jelajah, halaman kreator, atau Koleksi. Foto atau videonya muncul tanpa pindah halaman.
+- Dari situ kamu bisa memberi favorit, menyimpan, membuka profil, atau membuka postingannya.
 
 **👤 Kreator**
 - Foto profil diambil dari halaman publik X, TikTok, Instagram, dan IDN. Akun yang tidak terbaca memakai gambar dari arsip.

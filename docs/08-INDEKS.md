@@ -35,13 +35,14 @@ Minta field tambahan seperti `webViewLink` ketika benar-benar dibutuhkan. Bedaka
 
 ## Parser nama lama
 
-Konvensi historis adalah `{plat}_{type}_{handle}_{hari}_{dd-MM-yyyy}.{ext}`. Buktikan kembali terhadap sampel asli sebelum memperluas pola. Tafsirkan dari kanan agar underscore di username tetap utuh.
+Konvensinya adalah `{plat}_{type}_{handle}_{hari}_{dd-MM-yyyy}[_{slide}][_{caption}][_{nomor salinan}].{ext}`. Caption ditambahkan RaKeepsake v0.3.16: tanpa garis bawah dan tautan, paling panjang 55 karakter atau 110 byte. Album dari hari yang sama dipisahkan berdasarkan caption, lalu nomor slide yang berulang. Buktikan kembali terhadap sampel asli sebelum memperluas pola. Tafsirkan dari kanan agar underscore di username tetap utuh.
 
 ```text
 tt_post_nara_kota_sabtu_12-12-2026.mp4
 tw_post_bima_sabtu_12-12-2026.jpg
 ig_story_nara.kota_jumat_11-12-2026.jpg
 sr_live_nara_kota_kamis_10-12-2026.mp4
+ig_post_nara.kota_sabtu_12-12-2026_02_Kenangan sore.jpg
 ```
 
 - Pisahkan ekstensi terakhir. Kenali platform `tt`, `tw`, `ig`, `sr` dan `idn`. Pemetaan awal tipe `post`, `story`, `reel` dan `live`. Simpan versi asli untuk audit lokal.

@@ -17,13 +17,17 @@ function validDate(y: string, m: string, d: string) {
   return { date, dt }
 }
 
+/**
+ * RaKeepsake: `{plat}_{tipe}_{handle}_{hari}_{dd-mm-yyyy}[_{slide}][_{caption}][_{nomor salinan}].{ext}`.
+ * Caption tidak pernah memuat garis bawah, dan sudah dipotong oleh RaKeepsake.
+ */
 export function legacy(name: string) {
   const m =
-    /^(tt|tw|ig|sr|idn)_(post|story|live|reel)_([\p{L}\p{N}_.-]{1,128})_([a-z]+)_(\d{2})-(\d{2})-(\d{4})(?:_(\d{1,3}))?\.(jpe?g|avif|heic|gif|webp|png|mp4|webm|mov)$/iu.exec(
+    /^(tt|tw|ig|sr|idn)_(post|story|live|reel)_([\p{L}\p{N}_.-]{1,128})_([a-z]+)_(\d{2})-(\d{2})-(\d{4})(?:_(\d{1,3}))?(?:_([^_]{1,200}))?(?:_(?:\d{2,4}|\d{13}))?\.(jpe?g|avif|heic|gif|webp|png|mp4|webm|mov)$/iu.exec(
       name,
     )
   if (m) {
-    const [, , type, handle, weekday, d, month, y, slot] = m
+    const [, , type, handle, weekday, d, month, y, slot, tail = ''] = m
     const parsed = validDate(y, month, d)
     if (
       !parsed ||
@@ -31,12 +35,16 @@ export function legacy(name: string) {
         weekday.toLowerCase()
     )
       return
+    // `_02 (1)` dan `_02 (1) (1)` adalah salinan buatan pengelola file, bukan caption.
+    if (/^\d{1,3}(?: \(\d+\))+$/.test(tail)) return
     return {
       date: parsed.date,
       handle,
       platform: platforms[m[1].toLowerCase() as keyof typeof platforms],
       kind: kinds[type.toLowerCase() as keyof typeof kinds],
       slide: slot ? Number(slot) : undefined,
+      // `_02_02` berarti slide 2 dengan nomor salinan 2. Angka 13 digit adalah cap waktu.
+      caption: (slot && /^\d{2}$/.test(tail)) || /^\d{13}$/.test(tail) ? '' : tail.trim(),
     }
   }
   const live =
@@ -52,6 +60,7 @@ export function legacy(name: string) {
     handle,
     platform: (plat.toLowerCase() === 'idn' ? 'idn' : 'showroom') as Platform,
     kind: 'live' as Kind,
+    caption: '',
     exactTime: `${parsed.date}T${hh}:${mm}:${ss}`,
   }
 }
@@ -283,7 +292,15 @@ export function assemble(nodes: NodeRow[], routes: RouteMap = new Map()) {
     const saved = savedAt(f, data)
     if (data.slide !== undefined && kind !== 'live') {
       const parent = f.parents?.[0] ?? f.roots[0]
-      const bucketKey = JSON.stringify([f.roots[0], parent, data.platform, kind, data.handle, data.date])
+      const bucketKey = JSON.stringify([
+        f.roots[0],
+        parent,
+        data.platform,
+        kind,
+        data.handle,
+        data.date,
+        data.caption,
+      ])
       const list = groupedLegacy.get(bucketKey) ?? []
       list.push({ f, data, kind, saved })
       groupedLegacy.set(bucketKey, list)
@@ -294,7 +311,7 @@ export function assemble(nodes: NodeRow[], routes: RouteMap = new Map()) {
       channel: channel(data.platform, data.handle, f.roots[0]),
       kind,
       saved,
-      caption: '',
+      caption: data.caption,
       assets: [toAsset(f)],
       source: 'drive',
     })
@@ -339,7 +356,7 @@ export function assemble(nodes: NodeRow[], routes: RouteMap = new Map()) {
         channel: channel(first.data.platform, first.data.handle, first.f.roots[0]),
         kind: first.kind,
         saved: batch.reduce((max, item) => (item.saved > max ? item.saved : max), first.saved),
-        caption: '',
+        caption: first.data.caption,
         assets: batch.map((item) => toAsset(item.f)),
         source: 'drive',
       })

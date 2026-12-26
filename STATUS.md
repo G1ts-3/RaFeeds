@@ -130,6 +130,16 @@ Di Android 15 ke atas header tertutup status bar. Penyebabnya padding dipasang p
 
 Belum diuji langsung di Samsung A15 atau Android 15.
 
+## Versi 0.6.0 · caption, grid ala X, dan pratinjau tahan (26 Desember 2026)
+
+- `src/domain/importer.ts` membaca caption dan nomor salinan di akhir nama file. `indexVersion` di `src/data/drive.ts` naik ke 4, jadi indeks lama disusun ulang tanpa memindai Drive.
+- `src/features/feed.tsx`: kartu Beranda memakai grid 1 sampai 4 sel. Halaman postingan tetap memakai geseran satu per satu.
+- `src/features/peek.tsx` berisi gestur tahan dan pratinjaunya. `src/ui/overlay.ts` dipakai bersama layar penuh supaya tombol kembali menutup lapisan dulu.
+- Akhiran cap waktu 13 digit dan salinan seperti `_02 (1)` bukan caption. Berkas dengan cap waktu sekarang ikut tampil, sedangkan salinan tetap di daftar tinjauan.
+- Angka dua digit setelah nomor slide dibaca sebagai nomor salinan. Caption yang isinya hanya dua digit karena itu tidak tampil.
+- Hasil: 23 unit, 13 E2E Chromium, pemeriksaan bundel Android dan uji `RangeStream` lulus. Di Redmi: indeks 5.998 postingan tersusun ulang dalam sekitar 8 detik setelah dibuka, pratinjau foto dan video terbuka dari tahanan 0,9 detik, video di dalamnya berputar, dan tombol kembali hanya menutup pratinjau.
+- Belum diuji dengan file bercaption sungguhan karena belum ada di Drive pemilik. Uji di Safari/WebKit dan Samsung A15 juga belum diulang.
+
 ## Pekerjaan lanjutan
 
 Konfigurasi Drive hanya melalui `.env.local` sesuai [panduan setup](docs/13-SETUP-RILIS.md). Scope awal drive.file tidak dinaikkan otomatis. Gunakan folder Kreator yang sudah ditinjau. Folder campuran dan Ruang Oshi tidak didukung. File tanpa bukti kanal ditampilkan dalam daftar tinjauan. Perbaikan pemetaan file tak dikenal secara manual masih terbatas. Cakupan perubahan Drive, konflik metadata lanjutan, pemulihan posisi setelah otorisasi ulang, dan pembaruan bertahap pada arsip besar masih perlu validasi.

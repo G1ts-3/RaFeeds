@@ -17,6 +17,7 @@ import {
   Filter,
   Volume2,
   VolumeX,
+  Maximize2,
 } from 'lucide-react'
 import { dateLabel, day, fmt, platforms, resume, video, type Asset, type Post } from '../domain/model'
 import { useBack, usePost, useRows, useSession, isDrive } from '../app/session'
@@ -25,6 +26,7 @@ import { Picture, useMedia, useVisible } from '../ui/media'
 import { reduced, useArrived } from '../ui/swipe'
 import { prepareAfter, setMuted, trackFocus, useMuted } from '../ui/focus'
 import { Lightbox } from './lightbox'
+import { Peek, useHold } from './peek'
 export const target = (p: Post) =>
   p.kind === 'short'
     ? '/video'
@@ -105,8 +107,8 @@ function Caption({ p, full = false }: { p: Post; full?: boolean }) {
     </div>
   )
 }
-/** Video Beranda yang berputar sendiri di atas pratinjaunya. */
-function Inline({ a, clock, filled }: { a: Asset; clock: { current: number }; filled: () => void }) {
+/** Video yang berputar sendiri di atas pratinjaunya. */
+export function Inline({ a, clock, filled }: { a: Asset; clock: { current: number }; filled: () => void }) {
   const { src } = useMedia(a, true),
     muted = useMuted(),
     [shown, show] = useState(false),
@@ -134,6 +136,8 @@ function Inline({ a, clock, filled }: { a: Asset; clock: { current: number }; fi
     />
   )
 }
+/** Susunan foto seperti X: dua berdampingan, tiga dengan satu besar, empat jadi kotak 2×2. */
+const cells = 4
 export function Card({ p, detail = false }: { p: Post; detail?: boolean }) {
   const { marks, mark, prefs, source } = useSession(),
     [menu, setMenu] = useState(false),
@@ -141,7 +145,10 @@ export function Card({ p, detail = false }: { p: Post; detail?: boolean }) {
   const nav = useNavigate(),
     len = p.assets.length,
     i = Math.min(marks[p.id]?.slide ?? 0, len - 1),
-    a = p.assets[i]
+    // Di feed hanya satu video per postingan yang berputar, yaitu yang pertama terlihat.
+    lead = Math.max(0, p.assets.slice(0, cells).findIndex(video)),
+    a = p.assets[detail ? i : lead],
+    tiled = !detail && len > 1
   const strip = useRef<HTMLDivElement>(null),
     settle = useRef(0)
   const x = p.channel.platform === 'x'
@@ -171,7 +178,7 @@ export function Card({ p, detail = false }: { p: Post; detail?: boolean }) {
     return trackFocus({ el: frame.current!, set: play, prepare: () => source.prefetch?.(a, false) })
   }, [auto, arrived, a, source])
   const show = (item: Asset, n: number, e: React.MouseEvent) => {
-    const time = playing && clock.current > 0.5 ? clock.current : undefined
+    const time = item === a && playing && clock.current > 0.5 ? clock.current : undefined
     if (video(item)) setMuted(false)
     if (p.kind === 'short' && !detail) nav('/video', { state: { id: p.id, time } })
     else if (p.kind === 'live') nav('/live/' + p.id, { state: { time } })
@@ -188,6 +195,7 @@ export function Card({ p, detail = false }: { p: Post; detail?: boolean }) {
     if (detail) viewed()
   }, [detail, viewed])
   const ratio = a.width && a.height ? a.width / a.height : 1
+  const tall = p.assets.slice(0, cells).every((v) => (v.width ?? 1) < (v.height ?? 1))
   const postHeader = (
     <div className="postHead">
       <Author p={p} />
@@ -199,7 +207,7 @@ export function Card({ p, detail = false }: { p: Post; detail?: boolean }) {
   const caption = <Caption p={p} full={detail} />
   const actions = (
     <Actions p={p}>
-      {len > 1 && (
+      {detail && len > 1 && (
         <div className="dots">
           {p.assets.map((item, n) => (
             <button
@@ -216,50 +224,92 @@ export function Card({ p, detail = false }: { p: Post; detail?: boolean }) {
     </Actions>
   )
   return (
-    <article ref={ref} data-post={p.id} className={'post ' + (detail ? 'detail ' : '') + (x ? 'xPost' : '')}>
+    <article
+      ref={ref}
+      data-post={p.id}
+      className={'post ' + (detail ? 'detail' : 'feedPost')}
+      onClick={(e) => {
+        // Seperti X: ketukan di luar tombol dan media membuka postingannya.
+        const el = e.target as HTMLElement
+        if (detail || !e.currentTarget.contains(el) || el.closest('a, button, dialog')) return
+        if (!getSelection()?.toString()) nav('/post/' + p.id)
+      }}
+    >
       {!detail && postHeader}
-      {x && !detail && caption}
+      {!detail && caption}
       <div
         ref={frame}
-        className="frame"
-        style={{ aspectRatio: detail ? undefined : Math.max(0.8, ratio) }}
+        className={'frame' + (tiled ? ' cells n' + Math.min(len, cells) + (tall ? ' tall' : '') : '')}
+        style={{ aspectRatio: detail || tiled ? undefined : Math.max(0.8, ratio) }}
         onKeyDown={(e) => {
+          if (!detail) return
           if (e.key === 'ArrowRight') advance(i + 1)
           if (e.key === 'ArrowLeft') advance(i - 1)
         }}
       >
-        <div
-          ref={strip}
-          className="slides"
-          onScroll={(e) => {
-            const el = e.currentTarget
-            clearTimeout(settle.current)
-            settle.current = window.setTimeout(() => {
-              const n = Math.round(el.scrollLeft / el.clientWidth)
-              if (n !== i && n < len) mark(p.id, { slide: n })
-            }, 90)
-          }}
-        >
-          {p.assets.map((item, n) =>
-            Math.abs(n - i) > 1 ? (
-              <div key={item.id} className="slide" />
-            ) : (
-              <div key={item.id} className="slide" inert={n !== i}>
-                <button
-                  className="mediaBtn"
-                  aria-label={video(item) ? 'Putar ' + p.caption : 'Perbesar foto ' + p.channel.name}
-                  onClick={(e) => show(item, n, e)}
-                >
-                  <Picture post={p} index={n} eager={n !== i && (detail || !!marks[p.id]?.seen)} />
-                  {playing && n === i && video(item) && (
-                    <Inline a={item} clock={clock} filled={() => prepareAfter(frame.current!)} />
-                  )}
-                </button>
-              </div>
-            ),
-          )}
-        </div>
-        {len > 1 && (
+        {tiled &&
+          p.assets.slice(0, cells).map((item, n) => (
+            <div className="cell" key={item.id}>
+              <button
+                className="mediaBtn"
+                aria-label={
+                  (video(item) ? 'Putar video ' : 'Perbesar foto ') +
+                  (n + 1) +
+                  ' dari ' +
+                  len +
+                  ' ' +
+                  p.channel.name
+                }
+                onClick={(e) => show(item, n, e)}
+              >
+                <Picture post={p} index={n} tile />
+                {playing && item === a && (
+                  <Inline a={item} clock={clock} filled={() => prepareAfter(frame.current!)} />
+                )}
+                {video(item) && !(playing && item === a) && (
+                  <span className="playBadge">
+                    <Play fill="white" />
+                  </span>
+                )}
+                {n === cells - 1 && len > cells && <span className="more">+{len - cells}</span>}
+              </button>
+              {!!item.duration && <span className="badge">{fmt(item.duration)}</span>}
+            </div>
+          ))}
+        {!tiled && (
+          <div
+            ref={strip}
+            className="slides"
+            onScroll={(e) => {
+              const el = e.currentTarget
+              clearTimeout(settle.current)
+              settle.current = window.setTimeout(() => {
+                const n = Math.round(el.scrollLeft / el.clientWidth)
+                if (n !== i && n < len) mark(p.id, { slide: n })
+              }, 90)
+            }}
+          >
+            {p.assets.map((item, n) =>
+              Math.abs(n - i) > 1 ? (
+                <div key={item.id} className="slide" />
+              ) : (
+                <div key={item.id} className="slide" inert={n !== i}>
+                  <button
+                    className="mediaBtn"
+                    aria-label={video(item) ? 'Putar ' + p.caption : 'Perbesar foto ' + p.channel.name}
+                    onClick={(e) => show(item, n, e)}
+                  >
+                    <Picture post={p} index={n} eager={n !== i && (detail || !!marks[p.id]?.seen)} />
+                    {playing && n === i && video(item) && (
+                      <Inline a={item} clock={clock} filled={() => prepareAfter(frame.current!)} />
+                    )}
+                  </button>
+                </div>
+              ),
+            )}
+          </div>
+        )}
+        {detail && len > 1 && (
           <>
             <span className="badge">
               {i + 1}/{len}
@@ -276,7 +326,7 @@ export function Card({ p, detail = false }: { p: Post; detail?: boolean }) {
             )}
           </>
         )}
-        {a.duration && (
+        {!tiled && a.duration && (
           <span className="badge">
             {p.kind === 'live' ? 'Live Replay · ' : ''}
             {fmt(a.duration)}
@@ -300,7 +350,9 @@ export function Card({ p, detail = false }: { p: Post; detail?: boolean }) {
           origin={open.origin}
           close={(n) => {
             setOpen(undefined)
-            if (n !== i) advance(n)
+            if (n === i) return
+            if (detail) advance(n)
+            else mark(p.id, { slide: n })
           }}
         />
       )}
@@ -308,7 +360,7 @@ export function Card({ p, detail = false }: { p: Post; detail?: boolean }) {
         {detail && postHeader}
         {detail && x && caption}
         {actions}
-        {!x && caption}
+        {detail && !x && caption}
         {!!p.missing && <small>Menunggu {p.missing} file</small>}
       </div>
       {menu && (
@@ -317,6 +369,12 @@ export function Card({ p, detail = false }: { p: Post; detail?: boolean }) {
           <p>
             Diarsipkan {dateLabel(p, true)} · {len} media
           </p>
+          {!detail && (
+            <Link className="action" to={'/post/' + p.id}>
+              <Maximize2 size={18} />
+              Buka postingan
+            </Link>
+          )}
           <Link className="action" to="/jelajah" state={{ channel: p.channel.id }}>
             <Filter size={18} />
             Lihat kanal ini
@@ -337,6 +395,8 @@ export function Tile({ p }: { p: Post }) {
   return (
     <Link
       className="tile"
+      data-tile={p.id}
+      draggable={false}
       aria-label={p.channel.name + ' · ' + (p.caption || dateLabel(p))}
       to={target(p)}
       state={{ id: p.id }}
@@ -360,13 +420,19 @@ export function Tile({ p }: { p: Post }) {
   )
 }
 export function Grid({ items }: { items: Post[] }) {
-  const arrived = useArrived()
+  const arrived = useArrived(),
+    ref = useRef<HTMLDivElement>(null),
+    [held, hold] = useState<Post>()
+  useHold(ref, (id) => hold(items.find((p) => p.id === id)))
   return (
-    <div className="gridMedia">
-      {(arrived ? items : items.slice(0, 9)).map((p) => (
-        <Tile key={p.id} p={p} />
-      ))}
-    </div>
+    <>
+      <div className="gridMedia" ref={ref}>
+        {(arrived ? items : items.slice(0, 9)).map((p) => (
+          <Tile key={p.id} p={p} />
+        ))}
+      </div>
+      {held && <Peek p={held} close={() => hold(undefined)} />}
+    </>
   )
 }
 function Stories() {

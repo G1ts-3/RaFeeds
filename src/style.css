@@ -911,14 +911,76 @@ aside {
 .postInfo small {
   padding: 4px 16px;
 }
-.xPost:not(.detail) .caption {
-  padding: 0 16px 12px 64px;
-  font-size: 1rem;
+/* Beranda seperti X: foto profil di kiri, isi dan media di satu kolom. */
+.feedPost {
+  --gutter: 16px;
+  padding-bottom: 4px;
+  margin-bottom: 0;
+  cursor: pointer;
 }
-.xPost:not(.detail) .frame {
-  margin: 0 16px 0 64px;
-  width: calc(100% - 80px);
-  border-radius: 12px;
+.feedPost .postHead {
+  padding: 6px 8px 0 var(--gutter);
+}
+.feedPost .caption {
+  padding: 0 var(--gutter) 10px calc(var(--gutter) + 48px);
+}
+.feedPost .frame {
+  margin: 0 var(--gutter) 0 calc(var(--gutter) + 48px);
+  width: auto;
+  border-radius: 16px;
+  cursor: default;
+}
+.feedPost .actions {
+  padding: 0 6px 0 calc(var(--gutter) + 36px);
+}
+.feedPost .postInfo > small {
+  padding-left: calc(var(--gutter) + 48px);
+}
+.cells {
+  display: grid;
+  grid-template: 1fr 1fr / 1fr 1fr;
+  gap: 2px;
+  aspect-ratio: 16/9;
+  background: none;
+}
+.cells.tall {
+  aspect-ratio: 1;
+}
+.cells.n2 {
+  grid-template-rows: 1fr;
+}
+.cells.n2.tall {
+  aspect-ratio: 4/3;
+}
+.cells.n3 .cell:first-child {
+  grid-row: span 2;
+}
+.cell {
+  position: relative;
+  overflow: hidden;
+  background: var(--surface);
+}
+.cells .inline {
+  object-fit: cover;
+}
+.cells .playBadge {
+  width: 44px;
+  height: 44px;
+}
+.cells .badge {
+  inset: auto auto 6px 6px;
+  padding: 2px 7px;
+  font-size: 0.73rem;
+}
+.more {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: #0008;
+  font-size: 1.5rem;
+  font-weight: 700;
 }
 .detailView {
   position: fixed;
@@ -1313,20 +1375,23 @@ input[type='date'] {
     display: none;
   }
   .post .frame {
-    border-radius: 12px;
+    border-radius: 16px;
+  }
+  .feedPost {
+    --gutter: 2px;
   }
   .stories {
     padding: 12px 4px 18px;
     gap: 20px;
   }
-  .postHead,
-  .caption {
+  .detail .postHead,
+  .detail .caption {
     padding-inline: 2px;
   }
-  .postHead {
+  .detail .postHead {
     min-height: 68px;
   }
-  .actions {
+  .detail .actions {
     padding: 0;
     margin: 0 -9px;
   }
@@ -1762,6 +1827,98 @@ html[data-app] .immersive > nav {
 .lightBottom small {
   color: #fffc;
 }
+/* Pratinjau saat postingan ditahan */
+.tile {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-user-drag: none;
+}
+html:has(.peek),
+body:has(.peek) {
+  overflow: hidden;
+}
+.peek {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: calc(12px + var(--safe)) 20px calc(12px + var(--bottom));
+  background: #000b;
+  outline: 0;
+  overflow: auto;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.peekCard,
+.peekMenu {
+  width: min(100%, 380px);
+  flex-shrink: 0;
+  overflow: hidden;
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--glass-border);
+}
+.peekCard .author {
+  display: flex;
+  align-items: center;
+  padding: 8px 14px;
+}
+.peekCard > p {
+  margin: 10px 14px 12px;
+  font-size: 0.9rem;
+}
+.peekMedia {
+  position: relative;
+  width: 100%;
+  max-height: 48dvh;
+  background: #000;
+}
+.peekMedia .picture img {
+  object-fit: contain;
+}
+.peekMedia .inline {
+  background: #000;
+}
+.peekMenu {
+  max-width: 260px;
+}
+.peekMenu > * {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 46px;
+  padding: 0 16px;
+  font-size: 0.94rem;
+}
+.peekMenu > * + * {
+  border-top: 1px solid var(--rule);
+}
+.peekMenu svg {
+  width: 19px;
+  height: 19px;
+}
+.peekMenu [aria-pressed='true'] svg {
+  fill: currentColor;
+  color: var(--accent);
+}
+.peekMenu [aria-pressed='true']:first-child svg {
+  color: var(--favorite);
+}
+@media (max-height: 560px) {
+  .peek {
+    flex-direction: row;
+  }
+  .peekCard {
+    max-height: 100%;
+    overflow: auto;
+  }
+}
 /* Urutan Jelajah */
 .sorts {
   display: flex;
@@ -1886,7 +2043,9 @@ html[data-app] .immersive > nav {
   .spin {
     animation: spinOnce 0.6s cubic-bezier(0.22, 1, 0.36, 1);
   }
-  .lightbox {
+  .lightbox,
+  .peekCard,
+  .peekMenu {
     animation: zoomIn 0.22s cubic-bezier(0.22, 1, 0.36, 1);
   }
   .inline,

@@ -149,6 +149,49 @@ describe('D01 D02 S02 · aturan impor', () => {
     ])
       expect(legacy(invalid)).toBeUndefined()
   })
+  it('caption di akhir nama file RaKeepsake', () => {
+    const base = 'ig_post_nara_kota_sabtu_12-12-2026'
+    for (const [tail, slide, caption] of [
+      ['', undefined, ''],
+      ['_02', 2, ''],
+      ['_Latihan hari ini seru banget! JKT48 26', undefined, 'Latihan hari ini seru banget! JKT48 26'],
+      ['_02_Kenangan sore 26', 2, 'Kenangan sore 26'],
+      ['_02_v1.5 rilis 🎉 (akhirnya)', 2, 'v1.5 rilis 🎉 (akhirnya)'],
+      ['_Kenangan sore_02', undefined, 'Kenangan sore'],
+      ['_03_おはよう_04', 3, 'おはよう'],
+      ['_02_02', 2, ''],
+      ['_1764000000000', undefined, ''],
+      ['_02_1764000000000', 2, ''],
+      ['_Pagi_1764000000000', undefined, 'Pagi'],
+    ] as const)
+      expect(legacy(base + tail + '.jpg'), tail).toMatchObject({
+        handle: 'nara_kota',
+        date: '2026-12-12',
+        slide,
+        caption,
+      })
+    for (const copy of ['_02 (1)', '_02 (1) (1)', ' (1)'])
+      expect(legacy(base + copy + '.jpg')).toBeUndefined()
+    const photo = (id: string, tail: string, time: string): NodeRow => ({
+      ...row(id),
+      name: base + tail + '.jpg',
+      createdTime: '2026-12-12T10:00:' + time + 'Z',
+    })
+    // Dua album di hari yang sama terunggah bersamaan. Caption memisahkannya.
+    const { posts, review } = assemble([
+      photo('a1', '_01_Pagi', '00'),
+      photo('b1', '_01_Malam', '01'),
+      photo('a2', '_02_Pagi', '02'),
+      photo('b2', '_02_Malam', '03'),
+      photo('c', '_Sendiri', '04'),
+    ])
+    expect(review).toEqual([])
+    expect(Object.fromEntries(posts.map((p) => [p.caption, p.assets.map((a) => a.id)]))).toEqual({
+      Pagi: ['a1', 'a2'],
+      Malam: ['b1', 'b2'],
+      Sendiri: ['c'],
+    })
+  })
   it('grup carousel nama lama bersuffix _01.._NN dan avatar kreator', () => {
     const s1: NodeRow = {
       ...row('s1'),

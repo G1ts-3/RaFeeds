@@ -1,5 +1,19 @@
 # Catatan perubahan
 
+## v0.6.0
+
+### Ditambahkan
+- Caption dari nama file RaKeepsake v0.3.16 ke atas tampil di postingan, video, story, dan pencarian.
+- Beranda bergaya X: dua, tiga, atau empat foto tampil sekaligus dalam grid. Sisanya ditandai `+N`.
+- Ketuk foto mana saja di grid untuk membukanya di layar penuh, lalu geser ke foto lain. Ketuk caption untuk membuka postingannya.
+- Tahan postingan di Jelajah, halaman kreator, atau Koleksi untuk melihat pratinjau. Video langsung berputar, dan ada tombol Favorit, Simpan, Lihat profil, serta Buka.
+
+### Diperbaiki
+- File dengan caption di akhir namanya tidak lagi dilewati. Daftar arsip disusun ulang sekali setelah pembaruan.
+- Dua album dari akun dan hari yang sama dipisahkan bila captionnya berbeda.
+
+RaKeepsake memotong caption di nama file sampai sekitar 55 karakter, jadi caption panjang tampil sebagian.
+
 ## v0.5.1
 
 ### Diperbaiki

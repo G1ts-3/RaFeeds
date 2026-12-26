@@ -457,6 +457,11 @@ function Shell() {
     }
     const move = (e: TouchEvent) => {
       if (!touch) return
+      // Pratinjau terbuka saat jari masih menahan, jadi gerakannya bukan lagi milik halaman.
+      if (document.querySelector('.peek')) {
+        touch = null
+        return
+      }
       touch.move(e.touches[0].clientX, e.touches[0].clientY, e.timeStamp)
       if (touch.axis === 'x') {
         if (!owned) drag.move(touch.dx)
