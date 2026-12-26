@@ -1,5 +1,5 @@
 import { type Asset, type Scope, mergeMarks, type Marks } from '../domain/model'
-import { assemble, folder, validId, readable, type NodeRow, type RouteMap } from '../domain/importer'
+import { assemble, folder, validId, readable, type FileRow, type NodeRow, type RouteMap } from '../domain/importer'
 import { closeDB, database, getMarks, replacePosts, type Source } from './db'
 import { ApiError, scan, type Reader } from '../sync/scan'
 import { boundedBytes, byteCount, maxMedia, sniff, validateRange } from '../media/limits'
@@ -115,6 +115,7 @@ export interface Drive extends Source {
   roots: string[]
   review: string[]
   select: (ids: string[]) => Promise<void>
+  discover: () => Promise<string[]>
   pick: () => Promise<string[]>
   probe: (a: Asset, signal: AbortSignal) => Promise<void>
 }
@@ -206,6 +207,29 @@ export async function drive(
     review: [],
     name: user.emailAddress || user.displayName || 'Akun Google',
     pick: () => picker(token),
+    discover: async () => {
+      signal.throwIfAborted()
+      const found: FileRow[] = []
+      let pageToken: string | undefined
+      for (let i = 0; i < 5; i++) {
+        const res = (await (
+          await request('files', {
+            q: "mimeType='" + folder + "' and trashed=false",
+            spaces: 'drive',
+            pageSize: '100',
+            fields: 'nextPageToken,files(' + fields + ')',
+            ...(pageToken ? { pageToken } : {}),
+          })
+        ).json()) as { files?: FileRow[]; nextPageToken?: string }
+        for (const f of res.files ?? [])
+          if (!f.driveId && !f.trashed && f.mimeType === folder) found.push(f)
+        const rk = found.filter((f) => f.name.trim().toLowerCase() === 'rakeepsake')
+        if (rk.length) return rk.map((f) => f.id)
+        if (!res.nextPageToken) break
+        pageToken = res.nextPageToken
+      }
+      return []
+    },
     select: async (ids) => {
       signal.throwIfAborted()
       revision++

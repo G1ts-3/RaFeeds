@@ -1,7 +1,81 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { ImageOff, Film, Play, ExternalLink } from 'lucide-react'
 import { useSession } from '../app/session'
-import { video, type Asset, type Post } from '../domain/model'
+import type { Source } from '../data/db'
+import { video, type Asset, type Channel, type Post } from '../domain/model'
+
+const avatarCache = new WeakMap<Source, Map<string, Promise<string>>>()
+
+async function makeAvatarThumb(source: Source, asset: Asset): Promise<string> {
+  const lease = await source.open(asset, source.signal, false)
+  try {
+    if (typeof createImageBitmap === 'function') {
+      const res = await fetch(lease.src)
+      const blob = await res.blob()
+      const bmp = await createImageBitmap(blob)
+      try {
+        const size = 160
+        const scale = Math.max(size / bmp.width, size / bmp.height)
+        const w = bmp.width * scale
+        const h = bmp.height * scale
+        const canvas = document.createElement('canvas')
+        canvas.width = size
+        canvas.height = size
+        const ctx = canvas.getContext('2d')
+        if (ctx) {
+          ctx.drawImage(bmp, (size - w) / 2, (size - h) / 2, w, h)
+          const thumb = await new Promise<Blob | null>((resolve) =>
+            canvas.toBlob(resolve, 'image/webp', 0.82),
+          )
+          if (thumb) {
+            const url = URL.createObjectURL(thumb)
+            source.signal.addEventListener('abort', () => URL.revokeObjectURL(url), { once: true })
+            return url
+          }
+        }
+      } finally {
+        bmp.close()
+      }
+    }
+    const copy = await (await fetch(lease.src)).blob()
+    const url = URL.createObjectURL(copy)
+    source.signal.addEventListener('abort', () => URL.revokeObjectURL(url), { once: true })
+    return url
+  } finally {
+    lease.dispose()
+  }
+}
+
+export function useAvatar(channel: Channel) {
+  const { source } = useSession()
+  const asset = channel.avatarAsset
+  const key = asset ? asset.id + ':' + asset.version : ''
+  const [state, setState] = useState<{ key: string; src: string }>({ key: '', src: '' })
+  useEffect(() => {
+    if (channel.avatar || !asset || source.signal.aborted) return
+    let map = avatarCache.get(source)
+    if (!map) {
+      map = new Map()
+      avatarCache.set(source, map)
+    }
+    let job = map.get(key)
+    if (!job) {
+      job = makeAvatarThumb(source, asset)
+      job.catch(() => map!.delete(key))
+      map.set(key, job)
+    }
+    let active = true
+    job
+      .then((url) => {
+        if (active && !source.signal.aborted) setState({ key, src: url })
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [source, channel.avatar, asset, key])
+  return channel.avatar || (state.key === key ? state.src : undefined)
+}
 export function useMedia(asset: Asset | undefined, enabled = true, preview = false) {
   const { source } = useSession()
   const [state, set] = useState<{ src?: string; error?: string; key?: string }>({})

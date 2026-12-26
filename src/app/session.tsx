@@ -141,6 +141,9 @@ function useArchive({ source, leave, notify }: SessionProps) {
     const check = () => {
       if (!document.hidden && navigator.onLine) void sync(false)
     }
+    if ('roots' in source && Array.isArray((source as { roots?: string[] }).roots) && (source as { roots: string[] }).roots.length > 0) {
+      check()
+    }
     const timer = setInterval(check, 300000)
     document.addEventListener('visibilitychange', check)
     window.addEventListener('online', check)

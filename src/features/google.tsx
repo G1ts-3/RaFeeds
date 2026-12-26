@@ -76,6 +76,7 @@ async function pick(token: string) {
 }
 export function GoogleLogin({ connect }: { connect: (s: Drive) => void }) {
   const [ready, set] = useState(false),
+    [finding, setFinding] = useState(false),
     [error, fail] = useState(''),
     alive = useRef(true)
   useEffect(() => {
@@ -91,6 +92,7 @@ export function GoogleLogin({ connect }: { connect: (s: Drive) => void }) {
     set(false)
     fail('')
     const cancel = () => {
+      setFinding(false)
       fail('Izin belum diberikan. Jika pop-up diblokir, buka aplikasi di browser lalu coba lagi.')
       set(true)
     }
@@ -113,10 +115,20 @@ export function GoogleLogin({ connect }: { connect: (s: Drive) => void }) {
               return
             }
             try {
+              setFinding(true)
               const source = await drive(t.access_token, Number(t.expires_in), pick)
+              if (!source.roots.length) {
+                try {
+                  const found = await source.discover()
+                  if (found.length) await source.select(found)
+                } catch {
+                  // Fall back cleanly to manual source selection if discovery fails.
+                }
+              }
               if (alive.current) connect(source)
               else await source.close(false)
             } catch {
+              setFinding(false)
               fail('Akun tidak bisa diverifikasi. Periksa izin dan koneksi.')
               set(true)
             }
@@ -130,12 +142,12 @@ export function GoogleLogin({ connect }: { connect: (s: Drive) => void }) {
   return (
     <>
       <p>
-        Berikan akses ke file pilihan. Izin Google ini juga memungkinkan perubahan file, tetapi aplikasi hanya
-        membaca sumber. Token hanya berlaku selama sesi.
+        Berikan akses ke folder RaKeepsake atau file pilihan. Aplikasi hanya membaca arsip, dan token hanya
+        berlaku selama sesi.
       </p>
       {error && <p role="alert">{error}</p>}
-      <button disabled={!ready} className="primary" onClick={login}>
-        {ready ? 'Lanjutkan dengan Google' : 'Menunggu Google…'}
+      <button disabled={!ready || finding} className="primary" onClick={login}>
+        {finding ? 'Menyiapkan folder RaKeepsake…' : ready ? 'Lanjutkan dengan Google' : 'Menunggu Google…'}
       </button>
     </>
   )
@@ -212,7 +224,12 @@ export function Sources() {
         </button>
       )}
       {error && <p role="alert">{error}</p>}
-      {!options.length && !loading && <p>Belum ada sumber yang bisa dibaca dengan izin sekarang.</p>}
+      {!options.length && !loading && (
+        <p>
+          Folder RaKeepsake belum terlihat otomatis dengan izin drive.file. Pastikan proyek Google Cloud sama
+          dengan RaKeepsake atau pilih folder lewat Google Picker.
+        </p>
+      )}
       {options.map((f) => (
         <label className="flex gap-3 items-center min-h-11" key={f.id}>
           <input

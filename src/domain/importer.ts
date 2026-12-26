@@ -6,27 +6,59 @@ export const media = /^(image\/(jpeg|png|webp|avif|heic|gif)|video\/(mp4|webm|qu
 export const isSidecar = (name: string) => /^rk-post-[a-zA-Z0-9_-]+\.v1\.json$/.test(name)
 const platforms = { tt: 'tiktok', ig: 'instagram', tw: 'x', sr: 'showroom', idn: 'idn' } as const
 const kinds = { post: 'post', story: 'story', live: 'live', reel: 'short' } as const
+const maxAvatarBytes = 8 * 1024 * 1024
+const preferredAvatarBytes = 2 * 1024 * 1024
+const maxAvatarPixels = 24_000_000
+
+function validDate(y: string, m: string, d: string) {
+  const date = y + '-' + m + '-' + d,
+    dt = new Date(date + 'T00:00:00Z')
+  if (!Number.isFinite(+dt) || dt.toISOString().slice(0, 10) !== date) return
+  return { date, dt }
+}
+
 export function legacy(name: string) {
   const m =
-    /^(tt|tw|ig|sr|idn)_(post|story|live|reel)_([\p{L}\p{N}_.-]{1,128})_([a-z]+)_(\d{2})-(\d{2})-(\d{4})\.(jpe?g|avif|heic|gif|webp|png|mp4|webm|mov)$/iu.exec(
+    /^(tt|tw|ig|sr|idn)_(post|story|live|reel)_([\p{L}\p{N}_.-]{1,128})_([a-z]+)_(\d{2})-(\d{2})-(\d{4})(?:_(\d{1,3}))?\.(jpe?g|avif|heic|gif|webp|png|mp4|webm|mov)$/iu.exec(
       name,
     )
-  if (!m) return
-  const [, , type, handle, weekday, d, month, y] = m
-  const date = y + '-' + month + '-' + d,
-    dt = new Date(date + 'T00:00:00Z')
-  if (
-    !Number.isFinite(+dt) ||
-    dt.toISOString().slice(0, 10) !== date ||
-    ['minggu', 'senin', 'selasa', 'rabu', 'kamis', 'jumat', 'sabtu'][dt.getUTCDay()] !== weekday.toLowerCase()
-  )
-    return
-  return {
-    date,
-    handle,
-    platform: platforms[m[1].toLowerCase() as keyof typeof platforms],
-    kind: kinds[type.toLowerCase() as keyof typeof kinds],
+  if (m) {
+    const [, , type, handle, weekday, d, month, y, slot] = m
+    const parsed = validDate(y, month, d)
+    if (
+      !parsed ||
+      ['minggu', 'senin', 'selasa', 'rabu', 'kamis', 'jumat', 'sabtu'][parsed.dt.getUTCDay()] !==
+        weekday.toLowerCase()
+    )
+      return
+    return {
+      date: parsed.date,
+      handle,
+      platform: platforms[m[1].toLowerCase() as keyof typeof platforms],
+      kind: kinds[type.toLowerCase() as keyof typeof kinds],
+      slide: slot ? Number(slot) : undefined,
+    }
   }
+  const live =
+    /^([\p{L}\p{N}_.-]{1,128})_(IDN|SR)_[a-z0-9_-]*_(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})\.(mp4|webm|mov)$/iu.exec(
+      name,
+    )
+  if (!live) return
+  const [, handle, plat, y, month, d, hh, mm, ss] = live
+  const parsed = validDate(y, month, d)
+  if (!parsed || Number(hh) > 23 || Number(mm) > 59 || Number(ss) > 59) return
+  return {
+    date: parsed.date,
+    handle,
+    platform: (plat.toLowerCase() === 'idn' ? 'idn' : 'showroom') as Platform,
+    kind: 'live' as Kind,
+    exactTime: `${parsed.date}T${hh}:${mm}:${ss}`,
+  }
+}
+
+function explicitAvatarHandle(name: string) {
+  const m = /^(?:avatar|pp)_([\p{L}\p{N}_.-]{1,128})\.(jpe?g|avif|heic|gif|webp|png)$/iu.exec(name)
+  return m?.[1]
 }
 const id = z.string().regex(validId),
   short = z.string().min(1).max(256)
@@ -209,8 +241,31 @@ export function assemble(nodes: NodeRow[], routes: RouteMap = new Map()) {
       source: 'drive',
     })
   }
+  const explicitAvatars = new Map<string, Asset>()
+  const groupedLegacy = new Map<
+    string,
+    { f: FileRow & { roots: string[] }; data: NonNullable<ReturnType<typeof legacy>>; kind: Kind; saved: string }[]
+  >()
+
+  function savedAt(f: FileRow, data: NonNullable<ReturnType<typeof legacy>>) {
+    if (f.createdTime && Number.isFinite(Date.parse(f.createdTime)))
+      return new Date(f.createdTime).toISOString()
+    if (f.modifiedTime && Number.isFinite(Date.parse(f.modifiedTime)))
+      return new Date(f.modifiedTime).toISOString()
+    if (data.exactTime && Number.isFinite(Date.parse(data.exactTime)))
+      return new Date(data.exactTime).toISOString()
+    return data.date
+  }
+
   for (const f of files.values()) {
     if (claimed.has(f.id)) continue
+    const avatarFor = f.mimeType.startsWith('image/') ? explicitAvatarHandle(f.name) : undefined
+    if (avatarFor) {
+      const a = toAsset(f)
+      if (a.width && a.height && a.width * a.height <= maxAvatarPixels)
+        explicitAvatars.set(f.roots[0] + ':' + avatarFor.toLowerCase(), a)
+      continue
+    }
     const data = legacy(f.name)
     if (!data || (['live', 'short'].includes(data.kind) && !f.mimeType.startsWith('video/'))) {
       review.add(f.id)
@@ -220,10 +275,15 @@ export function assemble(nodes: NodeRow[], routes: RouteMap = new Map()) {
       data.kind === 'post' && data.platform === 'tiktok' && f.mimeType.startsWith('video/')
         ? 'short'
         : data.kind
-    const saved =
-      f.createdTime && Number.isFinite(Date.parse(f.createdTime))
-        ? new Date(f.createdTime).toISOString()
-        : data.date
+    const saved = savedAt(f, data)
+    if (data.slide !== undefined && kind !== 'live') {
+      const parent = f.parents?.[0] ?? f.roots[0]
+      const bucketKey = JSON.stringify([f.roots[0], parent, data.platform, kind, data.handle, data.date])
+      const list = groupedLegacy.get(bucketKey) ?? []
+      list.push({ f, data, kind, saved })
+      groupedLegacy.set(bucketKey, list)
+      continue
+    }
     posts.push({
       id: resolve('legacy', f.id),
       channel: channel(data.platform, data.handle, f.roots[0]),
@@ -233,6 +293,88 @@ export function assemble(nodes: NodeRow[], routes: RouteMap = new Map()) {
       assets: [toAsset(f)],
       source: 'drive',
     })
+  }
+
+  for (const group of groupedLegacy.values()) {
+    // Group uploads chronologically so parallel slide uploads stay together while later re-uploads split cleanly.
+    group.sort(
+      (a, b) =>
+        a.saved.localeCompare(b.saved) ||
+        (a.data.slide ?? 0) - (b.data.slide ?? 0) ||
+        a.f.id.localeCompare(b.f.id),
+    )
+    const batches: (typeof group)[] = []
+    let current: typeof group = []
+    let seenSlides = new Set<number>()
+    for (const item of group) {
+      const slide = item.data.slide ?? 0
+      if (seenSlides.has(slide)) {
+        current.sort((a, b) => (a.data.slide ?? 0) - (b.data.slide ?? 0) || a.f.id.localeCompare(b.f.id))
+        batches.push(current)
+        current = []
+        seenSlides = new Set<number>()
+      }
+      seenSlides.add(slide)
+      current.push(item)
+    }
+    if (current.length) {
+      current.sort((a, b) => (a.data.slide ?? 0) - (b.data.slide ?? 0) || a.f.id.localeCompare(b.f.id))
+      batches.push(current)
+    }
+
+    for (const batch of batches) {
+      const first = batch[0]
+      const postId = resolve('legacy', first.f.id)
+      for (let i = 1; i < batch.length; i++) {
+        const prevKey = routes.get(JSON.stringify(['legacy', batch[i].f.id]))
+        if (prevKey && prevKey !== postId) aliases[prevKey] = postId
+      }
+      posts.push({
+        id: postId,
+        channel: channel(first.data.platform, first.data.handle, first.f.roots[0]),
+        kind: first.kind,
+        saved: batch.reduce((max, item) => (item.saved > max ? item.saved : max), first.saved),
+        caption: '',
+        assets: batch.map((item) => toAsset(item.f)),
+        source: 'drive',
+      })
+    }
+  }
+
+  // Pick a verified image asset per channel (explicit avatar file or most recent suitable photo in archive).
+  const bestAvatar = new Map<string, { asset: Asset; saved: string; preferred: boolean }>()
+  for (const p of [...posts].sort((a, b) => b.saved.localeCompare(a.saved))) {
+    const c = p.channel
+    const explicit = [...explicitAvatars.entries()].find(([k]) =>
+      k.endsWith(':' + c.handle.toLowerCase()),
+    )?.[1]
+    if (explicit) {
+      bestAvatar.set(c.id, { asset: explicit, saved: p.saved, preferred: true })
+      continue
+    }
+    for (const a of p.assets) {
+      const bytes = Number(a.size)
+      if (
+        !a.mime.startsWith('image/') ||
+        !Number.isFinite(bytes) ||
+        bytes <= 0 ||
+        bytes > maxAvatarBytes ||
+        !a.width ||
+        !a.height ||
+        a.width * a.height > maxAvatarPixels
+      )
+        continue
+      const preferred = bytes <= preferredAvatarBytes
+      const prior = bestAvatar.get(c.id)
+      if (!prior || (!prior.preferred && preferred)) {
+        bestAvatar.set(c.id, { asset: a, saved: p.saved, preferred })
+      }
+      if (preferred) break
+    }
+  }
+  for (const p of posts) {
+    const chosen = bestAvatar.get(p.channel.id)?.asset
+    if (chosen) p.channel.avatarAsset = chosen
   }
   return { posts, review: [...review], aliases, routes }
 }

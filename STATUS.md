@@ -50,11 +50,14 @@ Lihat [README](README.md) untuk instalasi dan perintah lengkap. Buka [preview pr
 - `npm.cmd run test:perf` mengukur navigasi ke sesi demo sampai gambar pertama selesai didekode, dengan lima konteks Chromium baru, 390×844, 10 Mbps, latensi 80 ms, CPU diperlambat 4×. Hasil 2.134, 1.058, 1.222, 1.731 dan 1.103 ms. Median 1.222 ms, terlama 2.134 ms. Satu pengukuran melebihi sasaran dua detik.
 - Beranda berisi 306 elemen DOM, 6 artikel dan 0 elemen video sebelum membuka pemutar. Plugin mencatat 34 entri precache (1.392,24 KiB), Cache Storage aktif berisi 30 permintaan unik. Tidak ditemukan MP4 atau permintaan Google di cache. Dokumen, ZIP, env dan source map tidak ikut dist.
 
-## Pembaruan APK demo Android
+## Pembaruan APK demo Android & UX sosial / Drive
 
-- `android-demo/MainActivity.java`: mengganti lambda `OnApplyWindowInsetsListener` dengan anonymous class agar kompatibel dengan kompilasi `javac -bootclasspath android.jar`, serta menambahkan pencatatan error WebView (`RaFeeds`).
+- `android-demo/MainActivity.java`: mengganti lambda `OnApplyWindowInsetsListener` dengan anonymous class `View.OnApplyWindowInsetsListener` agar kompatibel dengan kompilasi `javac -bootclasspath android.jar`, serta menambahkan pencatatan error WebView (`RaFeeds`).
 - `android-demo/build.mjs`: mengemas aset web ke `base.apk` memakai `jar` dengan pemisah path `/` agar aset JS, CSS, gambar dan video terbaca oleh `AssetManager` di Android saat dibangun di Windows.
-- Perintah terverifikasi: `npm.cmd run build:android`, `npm.cmd run lint`, `npm.cmd run typecheck`, `npm.cmd test` (18/18 lulus), `npm.cmd run build`, serta pemasangan dan uji buka layar mulai, Beranda, dan Video di perangkat Android 12 fisik via ADB.
+- `src/domain/importer.ts`, `src/domain/model.ts`, `src/data/db.ts`, `src/data/drive.ts`: mendukung format nama berakhiran slide/bagian `_{NN}` serta pola live IDN/Showroom pada arsip, mengelompokkan slide berurutan ke satu album carousel, memilih `avatarAsset` foto per kanal dari arsip terkait, serta menambahkan `discover()` untuk mendeteksi folder `RaKeepsake` secara otomatis.
+- `src/features/google.tsx`, `src/app/App.tsx`, `src/app/session.tsx`, `src/ui/common.tsx`, `src/ui/media.tsx`, `src/features/feed.tsx`: otomatis memilih folder `RaKeepsake` saat terdeteksi lewat `drive.file`, langsung masuk ke Beranda dengan sinkronisasi awal, merender avatar foto Drive melalui thumbnail cache memori per sesi (`160×160`), dan menambahkan scroll-to-top halus.
+- `src/style.css`: navbar mengambang bergaya iOS frosted glass (`backdrop-filter`), header kaca tembus pandang, cincin Story gradien, dan mikro-interaksi ramah `prefers-reduced-motion`.
+- Perintah terverifikasi: `npm.cmd run lint`, `npm.cmd run typecheck`, `npm.cmd test` (**19 dari 19** uji Vitest lulus), `npm.cmd run test:e2e -- --project=chromium` (**9 dari 9** uji Chromium lulus pada build mode demo), dan `npm.cmd run build` (build produksi terpasang di Cloudflare Workers `rafeeds`). Uji Drive nyata dengan akun pengguna dan pemasangan PWA di HP dijalankan langsung pada perangkat pengguna.
 
 ## Pekerjaan lanjutan
 

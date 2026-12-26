@@ -305,7 +305,14 @@ export function Feed() {
       <header className="bar homebar">
         <button
           aria-label="Ke atas atau periksa pembaruan"
-          onClick={() => (scrollY > 0 ? window.scrollTo(0, 0) : void sync())}
+          onClick={() => {
+            if (scrollY > 0) {
+              const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
+              window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' })
+            } else {
+              void sync()
+            }
+          }}
         >
           <Logo />
         </button>
@@ -332,10 +339,16 @@ export function Feed() {
       )}
       {!rows.loading && !rows.items.length && (
         <Empty>
-          {channels.length ? 'Belum ada postingan di sini.' : 'Pilih arsip yang mau kamu lihat.'}
-          <Link to="/pengaturan/sumber" className="action">
-            Pilih sumber
-          </Link>
+          {busy
+            ? 'Sedang mengambil arsip dari Drive…'
+            : channels.length
+              ? 'Belum ada postingan di sini.'
+              : 'Pilih arsip yang mau kamu lihat.'}
+          {!busy && (
+            <Link to="/pengaturan/sumber" className="action">
+              Pilih sumber
+            </Link>
+          )}
         </Empty>
       )}
       {rows.items.map((p) => (

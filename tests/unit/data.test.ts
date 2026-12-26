@@ -127,6 +127,19 @@ describe('D01 D02 S02 · aturan impor', () => {
     expect(legacy('tt_post_nara_kota_sabtu_12-12-2026.mp4')?.handle).toBe('nara_kota')
     expect(legacy('ig_story_nara.kota_jumat_11-12-2026.jpg')?.kind).toBe('story')
     expect(legacy('tw_post_bima_kamis_29-02-2024.jpg')?.date).toBe('2024-02-29')
+    expect(legacy('ig_post_nara.kota_sabtu_12-12-2026_02.jpg')).toMatchObject({
+      handle: 'nara.kota',
+      platform: 'instagram',
+      kind: 'post',
+      date: '2026-12-12',
+      slide: 2,
+    })
+    expect(legacy('SoraStudio_IDN_sore261209183025_20261209-183041.mp4')).toMatchObject({
+      handle: 'SoraStudio',
+      platform: 'idn',
+      kind: 'live',
+      date: '2026-12-09',
+    })
     for (const invalid of [
       'ig_post_nara_sabtu_29-02-2025.jpg',
       'tt_post_nara_minggu_12-12-2026.mp4',
@@ -134,6 +147,35 @@ describe('D01 D02 S02 · aturan impor', () => {
       'IMG_0051.JPG',
     ])
       expect(legacy(invalid)).toBeUndefined()
+  })
+  it('grup carousel nama lama bersuffix _01.._NN dan avatar kreator', () => {
+    const s1: NodeRow = {
+      ...row('s1'),
+      name: 'ig_post_nara.kota_sabtu_12-12-2026_01.jpg',
+      size: '500000',
+      imageMediaMetadata: { width: 1080, height: 1080 },
+      createdTime: '2026-12-12T10:00:00Z',
+    }
+    const s2: NodeRow = {
+      ...row('s2'),
+      name: 'ig_post_nara.kota_sabtu_12-12-2026_02.mp4',
+      mimeType: 'video/mp4',
+      size: '900000',
+      createdTime: '2026-12-12T10:00:01Z',
+    }
+    const s3: NodeRow = {
+      ...row('s3'),
+      name: 'ig_post_nara.kota_sabtu_12-12-2026_03.jpg',
+      size: '3000000',
+      imageMediaMetadata: { width: 1080, height: 1350 },
+      createdTime: '2026-12-12T10:00:02Z',
+    }
+    const dup1: NodeRow = { ...s1, id: 'dup1', createdTime: '2026-12-12T10:05:00Z' }
+    const res = assemble([s3, s2, s1, dup1])
+    expect(res.posts).toHaveLength(2)
+    expect(res.posts[0].assets.map((a) => a.id)).toEqual(['s1', 's2', 's3'])
+    expect(res.posts[0].channel.avatarAsset?.id).toBe('dup1')
+    expect(res.review).toHaveLength(0)
   })
   it('tolak tanggal tanpa zona, indeks ganda, key asing dan ukuran lebih', () => {
     for (const v of [

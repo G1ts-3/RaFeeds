@@ -391,7 +391,17 @@ function Shell() {
             <Logo />
           </Link>
           {navs.map(([url, label, Icon]) => (
-            <NavLink to={url} key={url} aria-label={label}>
+            <NavLink
+              to={url}
+              key={url}
+              aria-label={label}
+              onClick={() => {
+                if (path === url && scrollY > 0) {
+                  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
+                  window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' })
+                }
+              }}
+            >
               <Icon />
               <span>{label}</span>
             </NavLink>
@@ -530,7 +540,8 @@ export default function App() {
   const connect = (s: Source) => {
     sessionStorage.setItem('mode', 'locked')
     setSource(s)
-    nav('/pengaturan/sumber', { replace: true })
+    const hasRoots = 'roots' in s && Array.isArray((s as { roots?: string[] }).roots) && (s as { roots: string[] }).roots.length > 0
+    nav(hasRoots ? '/' : '/pengaturan/sumber', { replace: true })
   }
   return (
     <Suspense fallback={<div className="empty">Memuat…</div>}>

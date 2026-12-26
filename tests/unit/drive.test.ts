@@ -49,7 +49,12 @@ it('S01 S03 V02 · sakelar akun, sumber, byte, dan cache simulasi', async () => 
     if (key === 'about') return Response.json({ user: { permissionId: account } })
     if (key === 'startPageToken') return Response.json({ startPageToken: 'start' })
     if (key === 'changes') return Response.json({ newStartPageToken: 'next', changes: [] })
-    if (key === 'files') return Response.json({ files: [file, clip] })
+    if (key === 'files')
+      return Response.json({
+        files: url.searchParams.get('q')?.includes('application/vnd.google-apps.folder')
+          ? [{ id: 'rk_auto', name: 'RaKeepsake', mimeType: folder }]
+          : [file, clip],
+      })
     if (key === 'root') return Response.json(root)
     if (url.searchParams.get('alt') !== 'media') {
       if (delay) await blocked
@@ -73,6 +78,7 @@ it('S01 S03 V02 · sakelar akun, sumber, byte, dan cache simulasi', async () => 
   const a = await drive('dummy-access', 3600, async () => [])
   const signal = new AbortController().signal
   try {
+    expect(await a.discover()).toEqual(['rk_auto'])
     await a.select(['root'])
     expect((await a.sync(() => {})).added).toBe(2)
     const items = (await page(a.db)).items

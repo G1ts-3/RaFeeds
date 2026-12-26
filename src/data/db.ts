@@ -100,6 +100,8 @@ export function channelsFor(posts: Post[]) {
   const map = new Map<string, Channel>()
   for (const p of [...posts].sort((a, b) => b.saved.localeCompare(a.saved))) {
     const c = map.get(p.channel.id) ?? { ...p.channel, types: [], count: 0, sample: p.id }
+    if (!c.avatarAsset && p.channel.avatarAsset) c.avatarAsset = p.channel.avatarAsset
+    if (!c.avatar && p.channel.avatar) c.avatar = p.channel.avatar
     c.count++
     const type =
       p.kind === 'story'

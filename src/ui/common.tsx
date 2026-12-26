@@ -1,9 +1,10 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react'
 import { ArrowLeft, X, ChevronLeft, ChevronRight } from 'lucide-react'
 import { Link } from 'react-router'
 import { appName, useBack } from '../app/session'
 import brand from '../app/brand.json'
 import type { Channel } from '../domain/model'
+import { useAvatar } from './media'
 export function Logo() {
   return (
     <span className="brand">
@@ -18,11 +19,20 @@ export function Logo() {
     </span>
   )
 }
+function avatarHue(s: string) {
+  let h = 0
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 360
+  return h
+}
 export function Avatar({ c, size = 38 }: { c: Channel; size?: number }) {
-  return c.avatar ? (
-    <img className="avatar" width={size} height={size} src={c.avatar} alt="" />
+  const src = useAvatar(c)
+  return src ? (
+    <img className="avatar" width={size} height={size} src={src} alt="" />
   ) : (
-    <span className="avatar fallback" style={{ width: size, height: size }}>
+    <span
+      className="avatar fallback"
+      style={{ width: size, height: size, '--hue': avatarHue(c.handle || c.name) } as CSSProperties}
+    >
       {c.name.slice(0, 2).toUpperCase()}
     </span>
   )

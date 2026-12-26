@@ -13,6 +13,7 @@ export interface Channel {
   handle: string
   name: string
   avatar?: string
+  avatarAsset?: Asset
   count: number
   types: string[]
   sample?: string
