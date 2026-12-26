@@ -139,7 +139,7 @@ export type Account = {
   photoLink?: string
 }
 /** Dinaikkan saat aturan penyusunan berubah, supaya indeks lama disusun ulang tanpa memindai Drive. */
-const indexVersion = 4
+const indexVersion = 5
 export async function drive(
   token: string | null,
   seconds = Infinity,

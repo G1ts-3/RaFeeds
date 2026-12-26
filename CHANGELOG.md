@@ -1,5 +1,17 @@
 # Catatan perubahan
 
+## v0.9.0
+
+### Ditambahkan
+- Postingan di Jelajah langsung dibuka di pemutar gulir. Video berputar sendiri, foto langsung tampil besar, dan geser ke atas melanjutkan ke postingan berikutnya sesuai urutan serta filter yang dipakai.
+- File dengan nama di luar pola RaKeepsake tetap tampil. Nama kanalnya diambil dari nama file, tanpa mencari apa pun ke media sosial.
+
+### Diperbaiki
+- File yang namanya berakhiran `(1)` sekarang tampil. Sebelumnya semuanya dianggap salinan dan disembunyikan, padahal banyak yang isinya berbeda. Salinan dengan nama dan ukuran yang sama tetap disembunyikan.
+
+### Diketahui
+- File yang diunggah sendiri lewat aplikasi atau situs Google Drive belum terbaca, karena izin RaFeeds hanya mencakup file yang diunggah lewat RaKeepsake.
+
 ## v0.8.0
 
 ### Ditambahkan

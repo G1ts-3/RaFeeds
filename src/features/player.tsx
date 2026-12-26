@@ -185,10 +185,13 @@ function Slide({
   index,
   count,
   title,
+  own,
   album,
 }: {
   p: Post
   title?: string
+  /** Dibuka dari profil pemilik postingan ini. */
+  own?: boolean
   album?: RefObject<Album | undefined>
   active: boolean
   filled: () => void
@@ -361,7 +364,7 @@ function Slide({
   }
   // Dari profil, tautan ke profil yang sama cukup kembali.
   function profile(e: { preventDefault: () => void }) {
-    if (!title) return
+    if (!own) return
     e.preventDefault()
     back()
   }
@@ -744,9 +747,11 @@ function Playlist({
   days,
   more,
   title,
+  own,
 }: {
   ids: string[]
   title?: string
+  own?: boolean
   days?: string[]
   story: boolean
   first?: number
@@ -801,6 +806,7 @@ function Playlist({
               from={i === first ? from : 0}
               story={story}
               title={title}
+              own={own}
               album={title ? album : undefined}
               muted={muted}
               setMuted={setMuted}
@@ -855,14 +861,15 @@ function Clips({ first, from }: { first?: string; from?: number }) {
   if (!ids) return null
   return ids.length ? <Playlist ids={ids} story={false} more={more} from={from} /> : nothing(back)
 }
-/** Postingan satu profil, digulir seperti TikTok dengan urutan yang sama seperti di grid. */
+/** Postingan satu profil atau hasil Jelajah, digulir seperti TikTok dengan urutan yang sama seperti di grid. */
 function ReelPlayer({ id, reel, from }: { id: string; reel?: Reel; from?: number }) {
   const back = useBack(),
     single = usePost(reel ? undefined : id),
     { channels } = useSession(),
     [size] = useState(reel?.count),
-    owner = reel?.channels ?? (single.post ? [single.post.channel.id] : [])
-  const rows = useRows({ channels: owner, type: reel?.type ?? '' }, size)
+    owner = single.post?.channel.id,
+    filter = reel?.filter ?? { channels: owner ? [owner] : [], type: '' }
+  const rows = useRows(filter, size, reel?.mix)
   const found = useMemo(() => rows.items.filter(inReel).map((p) => p.id), [rows.items])
   const [queue, setQueue] = useRemember<string[]>('queue', [])
   // Yang baru datang disambung di ujung, jadi posisi yang sedang ditonton tidak bergeser.
@@ -875,16 +882,24 @@ function ReelPlayer({ id, reel, from }: { id: string; reel?: Reel; from?: number
   useEffect(() => {
     if (ids.length > queue.length) save.current(ids)
   }, [ids, queue])
-  const waits = rows.loading || (!reel && single.loading) || !owner.length
+  const waits = rows.loading || (!reel && !owner)
   const list = !ids.length || !ids.includes(id) ? [id, ...ids] : ids
   if (!ids.includes(id) && (waits || !!rows.next)) {
     if (!waits) return <Fetch next={rows.next!} />
     if (!single.post && !reel && !single.loading) return nothing(back)
     return null
   }
-  const name = channels.find((c) => c.id === owner[0])?.name ?? 'Postingan'
+  const name = reel?.title ?? channels.find((c) => c.id === filter.channels?.[0])?.name ?? 'Postingan'
   return (
-    <Playlist ids={list} story={false} first={list.indexOf(id)} from={from} title={name} more={rows.next} />
+    <Playlist
+      ids={list}
+      story={false}
+      first={list.indexOf(id)}
+      from={from}
+      title={name}
+      own={!reel?.title}
+      more={rows.next}
+    />
   )
 }
 /** Postingan yang dituju ada di halaman daftar berikutnya. */

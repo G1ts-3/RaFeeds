@@ -436,6 +436,23 @@ test('F14 · postingan profil digulir terus, album digeser ke samping', async ({
 
   await on.getByRole('button', { name: 'Kembali' }).tap()
   await expect(page).toHaveURL(/kreator/)
+  // Dari Jelajah: video langsung berputar dan geseran melanjutkan ke postingan berikutnya di grid.
+  await page.goto('/jelajah')
+  await page.getByRole('button', { name: 'Terbaru' }).tap()
+  await page.waitForTimeout(300)
+  const row = await tiles.evaluateAll((all) =>
+    all.filter((t) => t.getAttribute('href')!.startsWith('/lihat/')).map((t) => t.getAttribute('data-tile')),
+  )
+  await page.locator('main[data-at=on] [data-tile=C]').tap()
+  await expect(page).toHaveURL(/lihat\/C$/)
+  await expect
+    .poll(() => page.locator('video').evaluate((v: HTMLVideoElement) => v.currentTime))
+    .toBeGreaterThan(0)
+  const here = row.indexOf('C'),
+    down = here < row.length - 1
+  const text = await on.locator('.copy').innerText()
+  await swipe(0, down ? -260 : 260)
+  await expect(on.locator('.copy')).not.toHaveText(text, { useInnerText: true })
   // Video di profil langsung berputar tanpa tombol putar.
   await page.goto('/')
   await page.locator('[data-post=C] .author').tap()

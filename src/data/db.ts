@@ -124,6 +124,7 @@ export function channelsFor(posts: Post[]) {
     const c = map.get(p.channel.id) ?? { ...p.channel, types: [], count: 0, sample: p.id }
     if (!c.avatarAsset && p.channel.avatarAsset) c.avatarAsset = p.channel.avatarAsset
     if (!c.avatar && p.channel.avatar) c.avatar = p.channel.avatar
+    if (!p.channel.guess) delete c.guess
     c.count++
     const type =
       p.kind === 'story'

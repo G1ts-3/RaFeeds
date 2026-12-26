@@ -47,7 +47,7 @@ ig_post_nara.kota_sabtu_12-12-2026_02_Kenangan sore.jpg
 
 - Pisahkan ekstensi terakhir. Kenali platform `tt`, `tw`, `ig`, `sr` dan `idn`. Pemetaan awal tipe `post`, `story`, `reel` dan `live`. Simpan versi asli untuk audit lokal.
 - Validasi tanggal termasuk tahun kabisat, nama hari Indonesia dan handle nonkosong. Pisahkan hari serta tanggal terakhir lebih dulu. Handle dapat berisi titik atau underscore. Jangan potong ekstensi di tengah handle.
-- Utamakan metadata tepercaya. Nama yang tidak konsisten diberi keyakinan rendah, gunakan waktu Drive dengan label jelas atau masukkan ke **Tinjau file**. Jangan menebak nomor slide dari digit username, akhiran `(1)` atau kedua file yang berdekatan.
+- Utamakan metadata tepercaya. Nama yang tidak konsisten diberi keyakinan rendah, gunakan waktu Drive dengan label jelas atau masukkan ke **Tinjau file**. Jangan menebak nomor slide dari digit username, akhiran `(1)` atau kedua file yang berdekatan. Sejak v0.9.0, atas permintaan pemilik, file berakhiran `(1)` tampil sebagai postingan sendiri kecuali nama asal dan ukurannya sama, dan file di luar pola memakai kanal dari nama filenya tanpa pencarian ke media sosial.
 - Tanpa bukti jenis konten, foto bisa masuk sebagai gambar dan video masuk kategori video umum. Bedakan klip pendek dari live menggunakan metadata. Durasi tidak cukup untuk menyebut suatu file live.
 
 ## Gangguan jaringan

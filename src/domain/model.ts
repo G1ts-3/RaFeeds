@@ -4,6 +4,7 @@ export const platforms = {
   x: 'X',
   showroom: 'SHOWROOM',
   idn: 'IDN',
+  lain: 'Lainnya',
 } as const
 export type Platform = keyof typeof platforms
 export type Kind = 'story' | 'live' | 'post' | 'short'
@@ -17,6 +18,8 @@ export interface Channel {
   count: number
   types: string[]
   sample?: string
+  /** Nama kanal ditebak dari nama file, jadi foto profil publiknya tidak dicari. */
+  guess?: boolean
 }
 export interface Asset {
   id: string

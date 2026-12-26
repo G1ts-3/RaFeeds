@@ -166,6 +166,14 @@ Belum diuji langsung di Samsung A15 atau Android 15.
 - Belum diuji: Samsung A15 (Android 15), E2E WebKit, putar layar di browser, dan pemasangan pembaruan dari dalam aplikasi.
 - Diketahui: Story yang berisi lebih dari satu media (28 di arsip) hanya menampilkan media pertamanya.
 
+## Versi 0.9.0 · Jelajah langsung putar, file `(1)`, kanal dari nama file (26 Desember 2026)
+
+- `src/domain/importer.ts`: `original` memisahkan akhiran ` (1)` dari nama. Salinan dengan folder, nama asal dan ukuran yang sama masuk daftar tinjauan, sisanya tampil sebagai postingan sendiri. `guessed` mengambil kanal dari bagian depan nama untuk file di luar pola (platform `lain` bila awalan platformnya tidak ada). Kanal tebakan ditandai `guess` dan tidak dicari foto profilnya. `indexVersion` menjadi 5, jadi indeks disusun ulang tanpa memindai Drive.
+- `Reel` sekarang membawa filter dan urutan, dipakai profil dan Jelajah. Koleksi masih membuka halaman postingan.
+- Hasil di Redmi: file yang tampil naik dari 10.352 menjadi 10.774. 76 salinan berukuran sama tetap disembunyikan. Belum ada file di arsip ini yang memakai kanal tebakan, jadi bagian itu baru lulus tes unit.
+- Penyebab unggahan manual tidak muncul sudah dibuktikan: Drive menjawab 404 ke RaFeeds untuk file unggahan manual dan 200 untuk file RaKeepsake di folder yang sama. Ini batas izin `drive.file`. Menaikkan izin ke `drive.readonly` menunggu keputusan pemilik dan perubahan di Google Cloud Console.
+- Belum diuji: Samsung A15 (Android 15), E2E WebKit, dan pemasangan pembaruan dari dalam aplikasi.
+
 ## Pekerjaan lanjutan
 
 Konfigurasi Drive hanya melalui `.env.local` sesuai [panduan setup](docs/13-SETUP-RILIS.md). Scope awal drive.file tidak dinaikkan otomatis. Gunakan folder Kreator yang sudah ditinjau. Folder campuran dan Ruang Oshi tidak didukung. File tanpa bukti kanal ditampilkan dalam daftar tinjauan. Perbaikan pemetaan file tak dikenal secara manual masih terbatas. Cakupan perubahan Drive, konflik metadata lanjutan, pemulihan posisi setelah otorisasi ulang, dan pembaruan bertahap pada arsip besar masih perlu validasi.

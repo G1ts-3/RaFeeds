@@ -25,6 +25,8 @@ Lakukan dengan materi uji yang sah. Catat jumlah dan status anonim. ID, nama pri
 | `https://www.googleapis.com/auth/drive.readonly` | Baca seluruh Drive yang dapat dijangkau pengguna | Scope restricted, cakupannya luas. Pertimbangkan hanya jika otomatisasi seluruh backup penting, izin sempit terbukti kurang dan pemilik menyetujui implikasi serta persyaratan Google. |
 | `https://www.googleapis.com/auth/drive.appdata` | Preferensi terpisah milik aplikasi | Opsional P1 setelah tindakan pengguna yang jelas. |
 
+Terbukti pada 26 Desember 2026: file yang diunggah pengguna sendiri lewat aplikasi Drive ke folder RaKeepsake menghasilkan 404 dengan `drive.file`.
+
 Jangan otomatis menaikkan izin. `drive.metadata.readonly` saja tidak cukup untuk pemutaran file. Jangan tambahkan scope Drive penuh. Filter root di aplikasi membatasi apa yang diproses. Izin OAuth di sisi Google tetap mengikuti scope yang diberikan.
 
 ## Alur aplikasi web

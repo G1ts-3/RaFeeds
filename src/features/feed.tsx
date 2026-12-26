@@ -20,7 +20,17 @@ import {
   VolumeX,
   Maximize2,
 } from 'lucide-react'
-import { dateLabel, fmt, platforms, resume, storyRings, video, type Asset, type Post } from '../domain/model'
+import {
+  dateLabel,
+  fmt,
+  platforms,
+  resume,
+  storyRings,
+  video,
+  type Asset,
+  type Filter as Query,
+  type Post,
+} from '../domain/model'
 import {
   useBack,
   useCore,
@@ -31,6 +41,7 @@ import {
   useRows,
   useSession,
   isDrive,
+  type Mix,
 } from '../app/session'
 import { Avatar, Dialog, Empty, Header, Logo, Pager } from '../ui/common'
 import { Picture, useMedia, useVisible } from '../ui/media'
@@ -47,7 +58,7 @@ const opens = (p: Post) =>
         ? '/story/' + p.id
         : '/post/' + p.id
 /** Daftar asal postingan. Pemutar gulir melanjutkan ke postingan berikutnya di daftar yang sama. */
-export type Reel = { channels: string[]; type: string; count: number }
+export type Reel = { filter: Query; mix?: Mix; count: number; title?: string }
 export const inReel = (p: Post) => p.kind !== 'story'
 export const target = (p: Post, reel?: Reel) => (reel && inReel(p) ? '/lihat/' + p.id : opens(p))
 export function Actions({ p, children }: { p: Post; children?: React.ReactNode }) {

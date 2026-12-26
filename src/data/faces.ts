@@ -29,7 +29,7 @@ export async function collectFaces(
 ) {
   const queues = new Map<string, Channel[]>()
   for (const c of [...channels].sort((a, b) => b.count - a.count))
-    if (c.platform !== 'showroom' && /^[a-z0-9._]{1,64}$/i.test(c.handle))
+    if (!c.guess && !['showroom', 'lain'].includes(c.platform) && /^[a-z0-9._]{1,64}$/i.test(c.handle))
       queues.set(c.platform, [...(queues.get(c.platform) ?? []), c])
   await Promise.all(
     [...queues.values()].map(async (queue) => {

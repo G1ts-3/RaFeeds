@@ -17,11 +17,34 @@ function validDate(y: string, m: string, d: string) {
   return { date, dt }
 }
 
+export type Parsed = {
+  /** Akhiran salinan seperti ` (1)`, kosong untuk nama asli. */
+  copy: string
+  date: string
+  handle: string
+  platform: Platform
+  kind: Kind
+  slide?: number
+  caption: string
+  exactTime?: string
+}
+const days = ['minggu', 'senin', 'selasa', 'rabu', 'kamis', 'jumat', 'sabtu']
+/** Memisahkan akhiran ` (1)` atau ` (1) (1)` dari nama. Tanda kurung di dalam caption tidak disentuh. */
+export function original(name: string): [string, string] {
+  const m =
+    /^(.*_(?:\d{2}-\d{2}-\d{4}(?:_\d{1,3}){0,2}|\d{8}-\d{6}))((?: \(\d+\))+)((?:_\d{13})?\.[a-z0-9]+)$/i.exec(
+      name,
+    )
+  return m ? [m[1] + m[3], m[2]] : [name, '']
+}
+
 /**
  * RaKeepsake: `{plat}_{tipe}_{handle}_{hari}_{dd-mm-yyyy}[_{slide}][_{caption}][_{nomor salinan}].{ext}`.
  * Caption tidak pernah memuat garis bawah, dan sudah dipotong oleh RaKeepsake.
  */
-export function legacy(name: string) {
+export function legacy(full: string): Parsed | undefined {
+  // ` (1)` ditambahkan pengelola file saat namanya bentrok. Isinya bisa saja postingan lain.
+  const [name, copy] = original(full)
   const m =
     /^(tt|tw|ig|sr|idn)_(post|story|live|reel)_([\p{L}\p{N}_.-]{1,128})_([a-z]+)_(\d{2})-(\d{2})-(\d{4})(?:_(\d{1,3}))?(?:_([^_]{1,200}))?(?:_(?:\d{2,4}|\d{13}))?\.(jpe?g|avif|heic|gif|webp|png|mp4|webm|mov)$/iu.exec(
       name,
@@ -29,15 +52,9 @@ export function legacy(name: string) {
   if (m) {
     const [, , type, handle, weekday, d, month, y, slot, tail = ''] = m
     const parsed = validDate(y, month, d)
-    if (
-      !parsed ||
-      ['minggu', 'senin', 'selasa', 'rabu', 'kamis', 'jumat', 'sabtu'][parsed.dt.getUTCDay()] !==
-        weekday.toLowerCase()
-    )
-      return
-    // `_02 (1)` dan `_02 (1) (1)` adalah salinan buatan pengelola file, bukan caption.
-    if (/^\d{1,3}(?: \(\d+\))+$/.test(tail)) return
+    if (!parsed || days[parsed.dt.getUTCDay()] !== weekday.toLowerCase()) return
     return {
+      copy,
       date: parsed.date,
       handle,
       platform: platforms[m[1].toLowerCase() as keyof typeof platforms],
@@ -56,12 +73,47 @@ export function legacy(name: string) {
   const parsed = validDate(y, month, d)
   if (!parsed || Number(hh) > 23 || Number(mm) > 59 || Number(ss) > 59) return
   return {
+    copy,
     date: parsed.date,
     handle,
-    platform: (plat.toLowerCase() === 'idn' ? 'idn' : 'showroom') as Platform,
-    kind: 'live' as Kind,
+    platform: plat.toLowerCase() === 'idn' ? 'idn' : 'showroom',
+    kind: 'live',
     caption: '',
     exactTime: `${parsed.date}T${hh}:${mm}:${ss}`,
+  }
+}
+/** Nama di luar pola RaKeepsake. Kanalnya diambil dari bagian depan nama file, tanpa mencari ke mana pun. */
+export function guessed(full: string): Parsed {
+  const copy = /(?: \(\d+\))*(?=\.[^.]*$)/.exec(full)?.[0] ?? '',
+    stem = full
+      .replace(/\.[^.]*$/, '')
+      .replace(/(?: \(\d+\))+$/, '')
+      .trim()
+  const tag = /^(tt|tw|ig|sr|idn)_(?:(post|story|live|reel)_)?(?=.)/i.exec(stem),
+    rest = tag ? stem.slice(tag[0].length) : stem
+  // Nama akun berakhir di tanggal, atau di deretan angka panjang seperti nomor foto kamera.
+  const cut =
+    /[^\d](?:(\d{2})-(\d{2})-(\d{4})|(\d{4})-?(\d{2})-?(\d{2}))(?!\d)/.exec(rest) ??
+    /[^\d]\d{4,}(?!\d)/.exec(rest)
+  const head = (cut ? rest.slice(0, cut.index) : rest.replace(/_\d{1,3}$/, '')).replace(
+    new RegExp('_(?:' + days.join('|') + ')$', 'i'),
+    '',
+  )
+  const handle = (tag ? head : head.replace(/^[\s_.-]+|[\s_.-]+$/g, '')) || rest || 'Tanpa nama'
+  const [, slot, tail = ''] = /^(?:_(\d{1,3})(?=_|$))?(.*)$/s.exec(
+    cut ? rest.slice(cut.index + cut[0].length) : '',
+  )!
+  const caption = tail.replace(/[\s_]+/g, ' ').trim(),
+    date = cut?.[3] ? validDate(cut[3], cut[2], cut[1]) : cut?.[4] && validDate(cut[4], cut[5], cut[6])
+  return {
+    copy,
+    date: (date && date.date) || '1970-01-01',
+    handle: handle.slice(0, 128),
+    platform: tag ? platforms[tag[1].toLowerCase() as keyof typeof platforms] : 'lain',
+    kind: tag?.[2] ? kinds[tag[2].toLowerCase() as keyof typeof kinds] : 'post',
+    slide: slot ? Number(slot) : undefined,
+    // Sisa berupa angka dan kode, misalnya jam atau `WA0003`, bukan caption.
+    caption: /\p{L}{3}/u.test(caption) ? caption : '',
   }
 }
 
@@ -193,6 +245,7 @@ function* assembling(nodes: NodeRow[], routes: RouteMap = new Map()) {
     root: string,
     name = handle,
     stable?: string,
+    guess = false,
   ): Channel {
     return {
       id: stable ? resolve('canonical', platform, stable) : resolve('channel', root, platform, handle),
@@ -201,6 +254,7 @@ function* assembling(nodes: NodeRow[], routes: RouteMap = new Map()) {
       name,
       count: 0,
       types: [],
+      ...(guess ? { guess } : {}),
     }
   }
   const candidates = new Map<string, NodeRow>()
@@ -278,13 +332,14 @@ function* assembling(nodes: NodeRow[], routes: RouteMap = new Map()) {
     string,
     {
       f: FileRow & { roots: string[] }
-      data: NonNullable<ReturnType<typeof legacy>>
+      data: Parsed
       kind: Kind
       saved: string
+      guess: boolean
     }[]
   >()
 
-  function savedAt(f: FileRow, data: NonNullable<ReturnType<typeof legacy>>) {
+  function savedAt(f: FileRow, data: Parsed) {
     if (f.createdTime && Number.isFinite(Date.parse(f.createdTime)))
       return new Date(f.createdTime).toISOString()
     if (f.modifiedTime && Number.isFinite(Date.parse(f.modifiedTime)))
@@ -294,9 +349,23 @@ function* assembling(nodes: NodeRow[], routes: RouteMap = new Map()) {
     return data.date
   }
 
+  // Salinan dengan nama asal dan ukuran yang sama cukup tampil sekali.
+  const same = (f: NodeRow, name: string) => JSON.stringify([f.parents?.[0] ?? f.roots[0], name, f.size])
+  const shown = new Set<string>()
+  for (const f of files.values()) if (!original(f.name)[1]) shown.add(same(f, f.name))
+
   for (const f of files.values()) {
     yield
     if (claimed.has(f.id)) continue
+    const [base, copied] = original(f.name)
+    if (copied && f.size) {
+      const key = same(f, base)
+      if (shown.has(key)) {
+        review.add(f.id)
+        continue
+      }
+      shown.add(key)
+    }
     const avatarFor = f.mimeType.startsWith('image/') ? explicitAvatarHandle(f.name) : undefined
     if (avatarFor) {
       const a = toAsset(f)
@@ -304,15 +373,15 @@ function* assembling(nodes: NodeRow[], routes: RouteMap = new Map()) {
         explicitAvatars.set(f.roots[0] + ':' + avatarFor.toLowerCase(), a)
       continue
     }
-    const data = legacy(f.name)
-    if (!data || (['live', 'short'].includes(data.kind) && !f.mimeType.startsWith('video/'))) {
-      review.add(f.id)
-      continue
-    }
+    const known = legacy(f.name),
+      data = known ?? guessed(f.name),
+      guess = !known
     const kind: Kind =
-      data.kind === 'post' && data.platform === 'tiktok' && f.mimeType.startsWith('video/')
-        ? 'short'
-        : data.kind
+      ['live', 'short'].includes(data.kind) && !f.mimeType.startsWith('video/')
+        ? 'post'
+        : data.kind === 'post' && data.platform === 'tiktok' && f.mimeType.startsWith('video/')
+          ? 'short'
+          : data.kind
     const saved = savedAt(f, data)
     if (data.slide !== undefined && kind !== 'live') {
       const parent = f.parents?.[0] ?? f.roots[0]
@@ -324,15 +393,16 @@ function* assembling(nodes: NodeRow[], routes: RouteMap = new Map()) {
         data.handle,
         data.date,
         data.caption,
+        data.copy,
       ])
       const list = groupedLegacy.get(bucketKey) ?? []
-      list.push({ f, data, kind, saved })
+      list.push({ f, data, kind, saved, guess })
       groupedLegacy.set(bucketKey, list)
       continue
     }
     posts.push({
       id: resolve('legacy', f.id),
-      channel: channel(data.platform, data.handle, f.roots[0]),
+      channel: channel(data.platform, data.handle, f.roots[0], undefined, undefined, guess),
       kind,
       saved,
       caption: data.caption,
@@ -378,7 +448,14 @@ function* assembling(nodes: NodeRow[], routes: RouteMap = new Map()) {
       }
       posts.push({
         id: postId,
-        channel: channel(first.data.platform, first.data.handle, first.f.roots[0]),
+        channel: channel(
+          first.data.platform,
+          first.data.handle,
+          first.f.roots[0],
+          undefined,
+          undefined,
+          first.guess,
+        ),
         kind: first.kind,
         saved: batch.reduce((max, item) => (item.saved > max ? item.saved : max), first.saved),
         caption: first.data.caption,

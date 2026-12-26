@@ -2,10 +2,11 @@ import { shuffle } from '../../src/features/queue'
 import 'fake-indexeddb/auto'
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { openDB } from 'idb'
-import { database, namespace, replacePosts, page, closeDB } from '../../src/data/db'
+import { channelsFor, database, namespace, replacePosts, page, closeDB } from '../../src/data/db'
 import { fixture } from '../../src/data/demo'
 import { resume, match, mergeMarks, storyRings, type Post, type Scope } from '../../src/domain/model'
 import {
+  guessed,
   legacy,
   parseMetadata,
   assemble,
@@ -145,7 +146,6 @@ describe('D01 D02 S02 · aturan impor', () => {
     for (const invalid of [
       'ig_post_nara_sabtu_29-02-2025.jpg',
       'tt_post_nara_minggu_12-12-2026.mp4',
-      'ig_post_nara_sabtu_12-12-2026 (1).jpg',
       'IMG_0051.JPG',
     ])
       expect(legacy(invalid)).toBeUndefined()
@@ -171,8 +171,19 @@ describe('D01 D02 S02 · aturan impor', () => {
         slide,
         caption,
       })
-    for (const copy of ['_02 (1)', '_02 (1) (1)', ' (1)'])
-      expect(legacy(base + copy + '.jpg')).toBeUndefined()
+    for (const [tail, slide, copy] of [
+      ['_02 (1)', 2, ' (1)'],
+      ['_02 (1) (1)', 2, ' (1) (1)'],
+      ['_02 (1)_1764000000000', 2, ' (1)'],
+      [' (1)', undefined, ' (1)'],
+    ] as const)
+      expect(legacy(base + tail + '.jpg'), tail).toMatchObject({
+        handle: 'nara_kota',
+        slide,
+        caption: '',
+        copy,
+      })
+    expect(legacy('Sora_IDN_sore_20261209-183041 (1).mp4')).toMatchObject({ handle: 'Sora', copy: ' (1)' })
     const photo = (id: string, tail: string, time: string): NodeRow => ({
       ...row(id),
       name: base + tail + '.jpg',
@@ -192,6 +203,56 @@ describe('D01 D02 S02 · aturan impor', () => {
       Malam: ['b1', 'b2'],
       Sendiri: ['c'],
     })
+  })
+  it('salinan berisi media lain tampil, salinan berukuran sama tidak', () => {
+    const base = 'tw_post_nara_sabtu_12-12-2026'
+    const photo = (id: string, tail: string, size: string): NodeRow => ({
+      ...row(id),
+      name: base + tail + '.jpg',
+      size,
+      createdTime: '2026-12-12T10:00:00Z',
+    })
+    const { posts, review } = assemble([
+      photo('a1', '_01', '10'),
+      photo('a2', '_02', '20'),
+      photo('b1', '_01 (1)', '11'),
+      photo('b2', '_02 (1)', '21'),
+      photo('kembar', '_01 (1) (1)', '10'),
+      photo('kembar2', '_02 (2)', '21'),
+      photo('lain', '_02 (2)', '33'),
+    ])
+    expect(review.sort()).toEqual(['kembar', 'kembar2'])
+    expect(posts.map((p) => p.assets.map((a) => a.id)).sort()).toEqual([['a1', 'a2'], ['b1', 'b2'], ['lain']])
+    expect(new Set(posts.map((p) => p.channel.id)).size).toBe(1)
+  })
+  it('kanal diambil dari nama file di luar pola', () => {
+    for (const [name, handle, platform, kind, caption] of [
+      ['tt_post_nara_minggu_12-12-2026.mp4', 'nara', 'tiktok', 'post', ''],
+      ['tw_post_nara_kota__12-12-2026_02_Pagi_cerah.jpg', 'nara_kota_', 'x', 'post', 'Pagi cerah'],
+      ['ig_nara.kota_02.jpg', 'nara.kota', 'instagram', 'post', ''],
+      ['ig_story_nara_sabtu_29-02-2025.jpg', 'nara', 'instagram', 'story', ''],
+      ['IMG_0051.JPG', 'IMG', 'lain', 'post', ''],
+      ['VID-20261226-WA0003.mp4', 'VID', 'lain', 'post', ''],
+      ['Konser Nara 2026-12-12 lagu pembuka.mp4', 'Konser Nara', 'lain', 'post', 'lagu pembuka'],
+      ['video lucu (2).mp4', 'video lucu', 'lain', 'post', ''],
+      ['20261226_101500.jpg', '20261226', 'lain', 'post', ''],
+      ['12345.jpg', '12345', 'lain', 'post', ''],
+    ] as const)
+      expect(guessed(name), name).toMatchObject({ handle, platform, kind, caption })
+    const { posts, review } = assemble([
+      { ...row('asli'), name: 'tt_post_nara_sabtu_12-12-2026.jpg' },
+      { ...row('tebak'), name: 'tt_post_nara_minggu_12-12-2026.jpg' },
+      { ...row('bebas'), name: 'Konser Nara.jpg' },
+    ])
+    expect(review).toEqual([])
+    const [real, near, free] = ['asli', 'tebak', 'bebas'].map(
+      (id) => posts.find((p) => p.assets[0].id === id)!.channel,
+    )
+    expect(near.id).toBe(real.id)
+    expect([real.guess, near.guess, free.guess]).toEqual([undefined, true, true])
+    const all = channelsFor(posts)
+    expect(all.find((c) => c.id === real.id)?.guess).toBeUndefined()
+    expect(all.find((c) => c.id === free.id)).toMatchObject({ guess: true, count: 1, name: 'Konser Nara' })
   })
   it('grup carousel nama lama bersuffix _01.._NN dan avatar kreator', () => {
     const s1: NodeRow = {

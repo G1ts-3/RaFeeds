@@ -43,7 +43,13 @@ export function Explore() {
   const [show, setShow] = useRemember('show', false),
     // Hasil pencarian teks lebih mudah dibaca urut tanggal.
     sort = filter.q && order === 'acak' ? 'baru' : order,
-    rows = useRows(filter, 18, { order: sort, stamp: mix.explore })
+    way = useMemo(() => ({ order: sort, stamp: mix.explore }), [sort, mix.explore]),
+    rows = useRows(filter, 18, way)
+  // Postingan langsung dibuka di pemutar gulir, dengan urutan dan filter yang sedang dipakai.
+  const reel = useMemo(
+    () => ({ filter, mix: way, count: rows.count, title: 'Jelajah' }),
+    [filter, way, rows.count],
+  )
   const arrived = useArrived()
   const query = normalized(filter.q ?? '')
   const people = channels.filter(
@@ -156,7 +162,7 @@ export function Explore() {
           </button>
         ))}
       </div>
-      <Grid items={rows.items} />
+      <Grid items={rows.items} reel={reel} />
       <Pager {...rows} />
       {!rows.loading && !rows.items.length && (
         <Empty>
@@ -199,9 +205,10 @@ export function Profile({ id }: { id: string }) {
   const visible = channel ? members.filter((m) => m.id === channel) : members
   const ids = visible.map((m) => m.id),
     key = ids.join()
-  const rows = useRows({ channels: ids, type })
+  const filter = useMemo(() => ({ channels: key.split(','), type }), [key, type]),
+    rows = useRows(filter)
   // Postingan di grid dibuka di pemutar gulir, dengan urutan dan pilihan yang sama.
-  const reel = useMemo(() => ({ channels: key.split(','), type, count: rows.count }), [key, type, rows.count])
+  const reel = useMemo(() => ({ filter, count: rows.count }), [filter, rows.count])
   if (!c) return <Empty />
   const shown = members.find((m) => m.id === channel) ?? c
   function confirm() {

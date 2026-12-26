@@ -193,10 +193,16 @@ export function Sources() {
         Ganti akun Google
       </button>
       {status?.limited && <p>Beberapa file belum bisa dibaca. Coba bangun ulang indeks lokal.</p>}
+      <p>
+        File yang kamu unggah sendiri lewat aplikasi atau situs Drive belum bisa dibaca. Google hanya membuka
+        file yang diunggah lewat RaKeepsake untuk RaFeeds.
+      </p>
       {s.review.length > 0 && (
         <details>
           <summary>Tinjau file ({s.review.length})</summary>
-          <p>Nama atau metadata belum cukup untuk menentukan kanal. File ini tidak muncul di arsip.</p>
+          <p>
+            Salinan dengan ukuran yang sama, atau metadata yang belum lengkap. File ini tidak muncul di arsip.
+          </p>
           {s.review.map((name, i) => (
             <p key={i}>{name}</p>
           ))}
