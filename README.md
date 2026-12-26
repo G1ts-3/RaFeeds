@@ -7,7 +7,7 @@
 <a href="https://github.com/G1ts-3/RaFeeds/releases/latest"><img src="assets/download.gif" alt="Unduh RaFeeds" width="420"></a>
 
 ![Android](https://img.shields.io/badge/ANDROID-8.0%2B-75E2BF?style=flat-square&labelColor=101315)
-![Versi](https://img.shields.io/badge/VERSI-0.5.0-FFC85A?style=flat-square&labelColor=101315)
+![Versi](https://img.shields.io/badge/VERSI-0.5.1-FFC85A?style=flat-square&labelColor=101315)
 ![React](https://img.shields.io/badge/REACT-19%20%2F%20TYPESCRIPT-7CC4FF?style=flat-square&labelColor=101315)
 ![Drive](https://img.shields.io/badge/GOOGLE%20DRIVE-HANYA%20DIBACA-FF9CC8?style=flat-square&labelColor=101315)
 
@@ -46,7 +46,7 @@
 
 | Platform | Berkas | Persyaratan |
 | :--- | :--- | :--- |
-| **Android** | `RaFeeds-v*-release.apk` | Android 8.0 (API 26) atau lebih baru, dengan Google Play Services |
+| **Android** | `RaFeeds-v*-release.apk` | Android 8.0 (API 26) atau lebih baru, termasuk layar penuh Android 15 ke atas, dengan Google Play Services |
 
 1. Unduh berkas `.apk` dari [rilis terbaru](https://github.com/G1ts-3/RaFeeds/releases/latest).
 2. Buka berkasnya di HP dan izinkan pemasangan dari sumber ini bila diminta.
@@ -75,7 +75,12 @@ Belum punya arsip? Pilih **Coba demo** untuk melihat aplikasinya tanpa akun Goog
 
 **⚡ Ringan**
 - Arsip terakhir langsung tampil saat aplikasi dibuka. Perubahan di Drive diperiksa di latar.
-- Mode hemat data, tema terang dan gelap, serta geser kiri dan kanan untuk pindah menu.
+- Geser kiri dan kanan untuk pindah menu. Halaman lama dan baru bergeser bersamaan.
+- Mode hemat data serta tema terang dan gelap.
+
+**🔄 Pembaruan dari aplikasi**
+- **Pengaturan → Pembaruan aplikasi** mengecek rilis terbaru di GitHub, menampilkan isinya, lalu mengunduh dan membuka pemasang.
+- Berkas diperiksa dulu lewat SHA-256, nama paket, versi, dan tanda tangan. Berkas yang tidak cocok dibuang.
 
 <img src="assets/divider.svg" alt="" width="100%">
 
@@ -84,6 +89,7 @@ Belum punya arsip? Pilih **Coba demo** untuk melihat aplikasinya tanpa akun Goog
 - RaFeeds hanya membaca Drive. Aplikasi tidak menghapus, memindah, mengunggah, atau membagikan file.
 - Tidak ada server RaFeeds. Favorit, riwayat, dan daftar arsip disimpan di HP.
 - Token Google hanya ada di memori bagian Android dan tidak pernah masuk ke halaman web di dalam aplikasi.
+- Halaman Pengaturan menanyakan versi terbaru ke GitHub, tanpa mengirim data akun.
 - Untuk foto profil, HP membuka halaman publik akun di arsipmu tanpa login. Situs itu bisa melihat nama akun yang dibuka dan alamat IP kamu. Fitur ini bisa dimatikan di **Pengaturan**.
 
 <img src="assets/divider.svg" alt="" width="100%">

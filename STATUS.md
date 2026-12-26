@@ -124,6 +124,12 @@ Hasil: 22 unit, 11 E2E Chromium, pemeriksaan bundel Android dan uji `RangeStream
 
 Belum diuji: pemasangan sampai selesai setelah izin diberikan, karena izin harus dinyalakan pemilik.
 
+## Versi 0.5.1 · tampilan tepi ke tepi (26 Desember 2026)
+
+Di Android 15 ke atas header tertutup status bar. Penyebabnya padding dipasang pada WebView, yang mengabaikannya untuk isi halaman. `MainActivity` sekarang membungkus WebView dengan `FrameLayout` dan memasang jarak di sana. Android 11 sampai 14 memakai jalur yang sama. Bug ditiru di Redmi dengan memaksa mode tepi ke tepi pada kode lama, lalu hilang dengan kode baru. Ruang untuk keyboard juga diperiksa.
+
+Belum diuji langsung di Samsung A15 atau Android 15.
+
 ## Pekerjaan lanjutan
 
 Konfigurasi Drive hanya melalui `.env.local` sesuai [panduan setup](docs/13-SETUP-RILIS.md). Scope awal drive.file tidak dinaikkan otomatis. Gunakan folder Kreator yang sudah ditinjau. Folder campuran dan Ruang Oshi tidak didukung. File tanpa bukti kanal ditampilkan dalam daftar tinjauan. Perbaikan pemetaan file tak dikenal secara manual masih terbatas. Cakupan perubahan Drive, konflik metadata lanjutan, pemulihan posisi setelah otorisasi ulang, dan pembaruan bertahap pada arsip besar masih perlu validasi.

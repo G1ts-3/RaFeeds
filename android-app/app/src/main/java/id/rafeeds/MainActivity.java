@@ -17,6 +17,7 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -61,9 +62,14 @@ public final class MainActivity extends Activity {
         updates = new UpdateGate(this);
         view = new WebView(this);
         view.setBackgroundColor(0);
-        setContentView(view);
-        if (Build.VERSION.SDK_INT >= 35) {
-            view.setOnApplyWindowInsetsListener((v, insets) -> {
+        // WebView mengabaikan padding miliknya sendiri, jadi jarak dari status bar dipasang di pembungkusnya.
+        FrameLayout frame = new FrameLayout(this);
+        frame.addView(view);
+        setContentView(frame);
+        // Android 15 mewajibkan layar tepi ke tepi. Android 11 sampai 14 memakai jalur yang sama agar perilakunya seragam.
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            frame.setOnApplyWindowInsetsListener((v, insets) -> {
                 android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars()
                     | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
                 v.setPadding(bars.left, bars.top, bars.right, bars.bottom);

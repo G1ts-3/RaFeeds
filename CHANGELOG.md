@@ -1,5 +1,10 @@
 # Catatan perubahan
 
+## v0.5.1
+
+### Diperbaiki
+- Bagian atas aplikasi tidak lagi tertutup status bar di HP dengan Android 15 ke atas, misalnya Samsung Galaxy A15.
+
 ## v0.5.0
 
 ### Ditambahkan
