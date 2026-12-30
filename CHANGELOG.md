@@ -1,5 +1,15 @@
 # Catatan perubahan
 
+## v0.12.1
+
+### Diubah
+- File unduhan Telegram, misalnya `-1234567890123456789_121.jpg` atau `2_1234567890123456789.mp4`, masuk satu kanal bernama **Telegram**. Sebelumnya setiap nomor bisa menjadi kanal sendiri.
+- Salinan unduhan Telegram berakhiran `(1)` atau `(2)` tampil sekali bila nama asal dan ukurannya sama. File di Drive tidak diubah.
+
+### Diperbaiki
+- Unggahan besar ke folder RaKeepsake muncul walau pengunggahan masih berjalan. Sebelumnya pemindaian mengulang dari awal setiap ada file baru, lalu berhenti tanpa memperbarui arsip.
+- Perubahan dalam jumlah banyak dibaca dengan permintaan yang lebih sedikit ke Drive.
+
 ## v0.12.0
 
 ### Ditambahkan

@@ -99,6 +99,7 @@ export function apiClient(token: string | null, signal: AbortSignal, expires: nu
       json('changes', {
         pageToken,
         spaces: 'drive',
+        pageSize: '1000',
         includeRemoved: 'true',
         fields: 'nextPageToken,newStartPageToken,changes(fileId,removed,file(' + fields + '))',
       }),
@@ -141,7 +142,7 @@ export type Account = {
   photoLink?: string
 }
 /** Dinaikkan saat aturan penyusunan berubah, supaya indeks lama disusun ulang tanpa memindai Drive. */
-const indexVersion = 5
+const indexVersion = 7
 export async function drive(
   token: string | null,
   seconds = Infinity,

@@ -29,13 +29,18 @@ export type Parsed = {
   exactTime?: string
 }
 const days = ['minggu', 'senin', 'selasa', 'rabu', 'kamis', 'jumat', 'sabtu']
+/** Nama bawaan unduhan Telegram, misalnya `-1234567890123456789_121` atau `2_1234567890123456789`. */
+const telegram =
+  /^(?:-?\d{15,}_\d{1,6}|\d_\d{15,}|(?:photo|video)_(?:\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}|\d{15,}(?:_[a-z])?))(?:\[\d+\])?$/i
 /** Memisahkan akhiran ` (1)` atau ` (1) (1)` dari nama. Tanda kurung di dalam caption tidak disentuh. */
 export function original(name: string): [string, string] {
   const m =
     /^(.*_(?:\d{2}-\d{2}-\d{4}(?:_\d{1,3}){0,2}|\d{8}-\d{6}))((?: \(\d+\))+)((?:_\d{13})?\.[a-z0-9]+)$/i.exec(
       name,
     )
-  return m ? [m[1] + m[3], m[2]] : [name, '']
+  if (m) return [m[1] + m[3], m[2]]
+  const t = /^(.*?)((?: \(\d+\))+)(\.[a-z0-9]+)$/i.exec(name)
+  return t && telegram.test(t[1]) ? [t[1] + t[3], t[2]] : [name, '']
 }
 
 /**
@@ -89,6 +94,9 @@ export function guessed(full: string): Parsed {
       .replace(/\.[^.]*$/, '')
       .replace(/(?: \(\d+\))+$/, '')
       .trim()
+  // Isinya hanya nomor, jadi semuanya masuk satu kanal, bukan satu kanal per file.
+  if (telegram.test(stem))
+    return { copy, date: '1970-01-01', handle: 'Telegram', platform: 'lain', kind: 'post', caption: '' }
   const tag = /^(tt|tw|ig|sr|idn)_(?:(post|story|live|reel)_)?(?=.)/i.exec(stem),
     rest = tag ? stem.slice(tag[0].length) : stem
   // Nama akun berakhir di tanggal, atau di deretan angka panjang seperti nomor foto kamera.
@@ -231,7 +239,8 @@ function* assembling(nodes: NodeRow[], routes: RouteMap = new Map()) {
     return routes.get(key)!
   }
   const files = new Map<string, NodeRow>()
-  for (const f of nodes) {
+  // Urutan tetap, supaya salinan yang dipilih untuk tampil tidak berganti antarsinkronisasi.
+  for (const f of [...nodes].sort((a, b) => (a.id < b.id ? -1 : 1))) {
     yield
     if (readable(f) && media.test(f.mimeType) && extensionOk(f)) files.set(f.id, f)
   }
@@ -352,7 +361,16 @@ function* assembling(nodes: NodeRow[], routes: RouteMap = new Map()) {
   // Salinan dengan nama asal dan ukuran yang sama cukup tampil sekali.
   const same = (f: NodeRow, name: string) => JSON.stringify([f.parents?.[0] ?? f.roots[0], name, f.size])
   const shown = new Set<string>()
-  for (const f of files.values()) if (!original(f.name)[1]) shown.add(same(f, f.name))
+  for (const f of files.values()) {
+    if (original(f.name)[1]) continue
+    const key = same(f, f.name)
+    // Drive membolehkan dua file bernama persis sama. Nomor Telegram yang sama berarti media yang sama.
+    if (shown.has(key) && f.size && !claimed.has(f.id) && telegram.test(f.name.replace(/\.[^.]*$/, ''))) {
+      claimed.add(f.id)
+      review.add(f.id)
+    }
+    shown.add(key)
+  }
 
   for (const f of files.values()) {
     yield

@@ -208,3 +208,11 @@ Foto dan klip privat kecil dibatasi 8 MiB, dengan batas 2 MiB untuk pratinjau. V
 - Tanda: `refresh()` dulu menimpa tanda di layar dengan bacaan lama bila pengguna menandai di tengahnya. `recall()` menunggu penulisan yang berjalan lalu mempertahankan tanda baru. Penggabungan tanda untuk ID yang berpindah kini dibaca di dalam transaksi `replacePosts`, dan `moved` mengarahkan postingan lama di layar ke ID barunya.
 - Pemeriksaan di Redmi (jumlah saja): 16 favorit, 4 simpanan, tidak ada yang kehilangan postingan.
 - Pemutar memakai `contain` untuk semua media. `cover` hanya lewat tombol Penuhi layar.
+
+## Versi 0.12.1 · Unduhan Telegram (30 Desember 2026)
+
+- Sebab file tidak muncul: `scan()` mengulang pemindaian penuh bila ada perubahan di akhir pemindaian, lalu gagal setelah tiga kali. Unggahan yang masih berjalan selalu memicunya, dan sinkronisasi otomatis tidak menampilkan pesan. Kini perubahan file disusulkan dengan `merge()`. Folder yang tetap di tempatnya tidak lagi memicu pembacaan ulang pohon. `changes` meminta 1.000 baris per halaman.
+- `telegram` di `src/domain/importer.ts` mengenali nama bawaan unduhan Telegram, dan kanalnya selalu `Telegram`. Salinan dengan nama asal dan ukuran sama tampil sekali. `indexVersion` 7 menyusun ulang postingan dari indeks yang ada tanpa membaca ulang Drive.
+- Redmi (jumlah saja): 6.079 file Telegram terindeks. Kanal turun dari 3.139 ke 168. Tidak ada favorit atau simpanan yang kehilangan postingan.
+- Hanya folder `RaKeepsake` yang dibaca. Folder Drive lain tidak ikut.
+- Belum diuji: sinkronisasi di HP saat unggahan nyata sedang berjalan (baru lewat uji unit), Samsung A15.

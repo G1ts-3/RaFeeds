@@ -237,6 +237,10 @@ describe('D01 D02 S02 · aturan impor', () => {
       ['video lucu (2).mp4', 'video lucu', 'lain', 'post', ''],
       ['20261226_101500.jpg', '20261226', 'lain', 'post', ''],
       ['12345.jpg', '12345', 'lain', 'post', ''],
+      ['-1234567890123456789_121 (1).jpg', 'Telegram', 'lain', 'post', ''],
+      ['2_1234567890123456789 (2).mp4', 'Telegram', 'lain', 'post', ''],
+      ['2_1234567890123456789[1].mp4', 'Telegram', 'lain', 'post', ''],
+      ['photo_2026-12-12_10-11-12.jpg', 'Telegram', 'lain', 'post', ''],
     ] as const)
       expect(guessed(name), name).toMatchObject({ handle, platform, kind, caption })
     const { posts, review } = assemble([
@@ -253,6 +257,19 @@ describe('D01 D02 S02 · aturan impor', () => {
     const all = channelsFor(posts)
     expect(all.find((c) => c.id === real.id)?.guess).toBeUndefined()
     expect(all.find((c) => c.id === free.id)).toMatchObject({ guess: true, count: 1, name: 'Konser Nara' })
+  })
+  it('unduhan Telegram masuk satu kanal dan salinannya tampil sekali', () => {
+    const { posts, review } = assemble([
+      { ...row('a'), name: '-1234567890123456789_121.jpg', size: '10' },
+      { ...row('a1'), name: '-1234567890123456789_121 (1).jpg', size: '10' },
+      { ...row('a2'), name: '-1234567890123456789_121 (2).jpg', size: '99' },
+      { ...row('a3'), name: '-1234567890123456789_121.jpg', size: '10' },
+      { ...row('b1'), name: '-1234567890123456780_121 (1).jpg', size: '10' },
+      { ...row('b2'), name: '-1234567890123456780_121 (2).jpg', size: '10' },
+    ])
+    expect(posts.map((p) => p.assets[0].id).sort()).toEqual(['a', 'a2', 'b1'])
+    expect(review.sort()).toEqual(['a1', 'a3', 'b2'])
+    expect(new Set(posts.map((p) => p.channel.id)).size).toBe(1)
   })
   it('grup carousel nama lama bersuffix _01.._NN dan avatar kreator', () => {
     const s1: NodeRow = {
@@ -407,6 +424,39 @@ describe('D03–06 · simulator perubahan', () => {
     expect((await run()).unchanged).toBe(true)
     expect(await db.get('sync', 'pending')).toBeUndefined()
     expect(await db.get('nodes', 'outside')).toBeUndefined()
+    await closeDB(db, true)
+  })
+  it('unggahan yang terus berjalan tidak membatalkan pemindaian', async () => {
+    const db = await database(scope('unggah'))
+    let n = 0,
+      lists = 0,
+      extra: { fileId: string; removed?: boolean; file?: FileRow }[] = []
+    const api: Reader = {
+      start: async () => String(n),
+      file: async () => root,
+      metadata: async () => '',
+      list: async () => {
+        lists++
+        return { files: [file('lama')] }
+      },
+      // Selalu ada satu file baru, dan foldernya ikut tercatat berubah.
+      changes: async () => {
+        const id = 'baru' + ++n
+        return {
+          changes: [{ fileId: 'root', file: root }, { fileId: id, file: file(id) }, ...extra],
+          newStartPageToken: String(n),
+        }
+      },
+    }
+    const ids = async () =>
+      (await scan(db, api, ['root'], new AbortController().signal, () => {})).nodes.map((x) => x.id).sort()
+    expect(await ids()).toEqual(['baru1', 'lama', 'root'])
+    expect(await ids()).toEqual(['baru1', 'baru2', 'lama', 'root'])
+    expect(lists).toBe(1)
+    // Folder baru tetap memicu pembacaan ulang.
+    extra = [{ fileId: 'sub', file: { ...root, id: 'sub', parents: ['root'] } }]
+    await expect(ids()).rejects.toThrow('sedang berubah')
+    expect(lists).toBe(4)
     await closeDB(db, true)
   })
   it('akar bertumpuk, pindah folder, respons parsial dan pembatalan', async () => {

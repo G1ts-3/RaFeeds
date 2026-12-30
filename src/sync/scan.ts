@@ -47,6 +47,13 @@ const allowed = (r: FileRow) =>
   (r.mimeType === folder ||
     media.test(r.mimeType) ||
     (isSidecar(r.name) && r.mimeType === 'application/json'))
+/** Folder yang sama dan masih di tempat yang sama. */
+const settled = (a: FileRow, b: FileRow) =>
+  a.id === b.id &&
+  a.mimeType === folder &&
+  b.mimeType === folder &&
+  allowed(b) &&
+  JSON.stringify([...(a.parents ?? [])].sort()) === JSON.stringify([...(b.parents ?? [])].sort())
 export async function scan(
   db: DB,
   api: Reader,
@@ -88,8 +95,12 @@ export async function scan(
         ) {
           dirty = true
           patch.set(c.fileId, c.removed || !file ? null : file)
-          // Folder yang berubah bisa memindahkan banyak file sekaligus, jadi pohonnya dibaca ulang.
-          if (selected.has(c.fileId) || [previous?.mimeType, file?.mimeType].includes(folder))
+          // Folder baru, pindah atau hilang bisa membawa banyak file, jadi pohonnya dibaca ulang.
+          // Folder yang hanya dibuka atau diisi tetap di tempatnya, isinya tercatat sendiri-sendiri.
+          if (
+            (selected.has(c.fileId) || [previous?.mimeType, file?.mimeType].includes(folder)) &&
+            !(previous && file && !c.removed && settled(previous, file))
+          )
             structural = true
         }
       }
@@ -100,25 +111,34 @@ export async function scan(
     }
     throw Error('Penanda perubahan tidak valid. Bangun ulang indeks.')
   }
-  /** Memperbarui file yang berubah saja. Undefined berarti hasilnya tidak pasti dan perlu pemindaian penuh. */
-  async function apply(patch: Map<string, FileRow | null>, rows: Map<string, NodeRow>, complete: object) {
+  /** Memperbarui file yang berubah saja. False berarti hasilnya tidak pasti dan perlu pemindaian penuh. */
+  async function merge(patch: Map<string, FileRow | null>, rows: Map<string, NodeRow>) {
     for (const [id, file] of patch) {
+      const previous = rows.get(id)
+      if (file && previous && settled(previous, file)) {
+        rows.set(id, { ...file, roots: previous.roots })
+        continue
+      }
       const parents = (file?.parents ?? []).map((p) => rows.get(p)).filter((p) => p?.mimeType === folder)
       if (!file || file.id !== id || !allowed(file) || !parents.length) {
         rows.delete(id)
         continue
       }
-      if (!readable(file)) return
+      if (!readable(file)) return false
       const node: NodeRow = { ...file, roots: [...new Set(parents.flatMap((p) => p!.roots))].sort() }
       if (isSidecar(file.name))
         try {
           node.metadata = parseMetadata(await api.metadata(file))
         } catch (e) {
           if (e instanceof ApiError && e.status === 401) throw e
-          return
+          return false
         }
       rows.set(id, node)
     }
+    return true
+  }
+  async function apply(patch: Map<string, FileRow | null>, rows: Map<string, NodeRow>, complete: object) {
+    if (!(await merge(patch, rows))) return
     signal.throwIfAborted()
     const tx = db.transaction(['sync', 'nodes'], 'readwrite')
     for (const id of patch.keys()) {
@@ -239,7 +259,8 @@ export async function scan(
       if (e instanceof ApiError && [400, 410].includes(e.status)) continue
       throw e
     }
-    if (change.dirty) continue
+    // File yang masuk selama pemindaian langsung disusulkan. Tanpa ini, unggahan panjang membuatnya mengulang terus.
+    if (change.dirty && (change.structural || !(await merge(change.patch, rows)))) continue
     signal.throwIfAborted()
     const tx = db.transaction(['sync', 'nodes'], 'readwrite')
     const sync = tx.objectStore('sync'),
