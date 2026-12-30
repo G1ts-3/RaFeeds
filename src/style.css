@@ -2320,3 +2320,33 @@ body:has(.peek) {
   max-height: none;
   object-fit: contain;
 }
+/* Postingan yang hanya berisi suara. */
+.soundCover {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: white;
+  background: linear-gradient(160deg, #1f4d3f, #14202b);
+}
+.soundCover svg {
+  width: 36px;
+  height: 36px;
+}
+:is(.inline, .stage video, .lightbox video).sound {
+  background: transparent;
+}
+
+.saving {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.saving progress {
+  width: 100%;
+  height: 4px;
+  accent-color: var(--accent);
+}

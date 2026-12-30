@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
-import { Bookmark, ExternalLink, Heart, Maximize2, UserRound, Volume2, VolumeX } from 'lucide-react'
+import { Bookmark, Download, ExternalLink, Heart, Maximize2, UserRound, Volume2, VolumeX } from 'lucide-react'
 import { dateLabel, fmt, platforms, video, type Post } from '../domain/model'
 import { useCore, useMark } from '../app/session'
 import { Avatar } from '../ui/common'
@@ -9,6 +9,7 @@ import { setMuted, useMuted } from '../ui/focus'
 import { useOverlay } from '../ui/overlay'
 import { reduced } from '../ui/swipe'
 import { Inline, target, type Reel } from './feed'
+import { useSave } from './save'
 const holdFor = 380,
   drift = 8
 /** Tahan sebuah kotak di grid untuk membuka pratinjaunya. Ketukan biasa dan guliran tidak berubah. */
@@ -71,6 +72,7 @@ export function useHold(ref: RefObject<HTMLElement | null>, open: (id: string) =
 export function Peek({ p, reel, close }: { p: Post; reel?: Reel; close: () => void }) {
   const { mark, notify, prefs, source } = useCore(),
     m = useMark(p.id),
+    save = useSave(),
     leave = useOverlay(close),
     root = useRef<HTMLDivElement>(null),
     armed = useRef(false),
@@ -178,6 +180,15 @@ export function Peek({ p, reel, close }: { p: Post; reel?: Reel; close: () => vo
         >
           {m?.saved ? 'Hapus dari tersimpan' : 'Simpan'}
           <Bookmark />
+        </button>
+        <button
+          onClick={() => {
+            save([a])
+            leave()
+          }}
+        >
+          Unduh
+          <Download />
         </button>
         <button onClick={() => leave('/kreator/' + p.channel.id)}>
           Lihat profil

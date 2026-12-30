@@ -2,7 +2,10 @@ import { z } from 'zod'
 import { type Channel, type Kind, type Platform, type Asset, type Post } from './model'
 export const folder = 'application/vnd.google-apps.folder'
 export const validId = /^[a-zA-Z0-9_-]{1,256}$/
-export const media = /^(image\/(jpeg|png|webp|avif|heic|gif)|video\/(mp4|webm|quicktime))$/
+export const media =
+  /^(image\/(jpeg|png|webp|avif|heic|gif)|video\/(mp4|webm|quicktime|mp2ts?|x-flv)|audio\/(mp4|mpeg|x-m4a))$/
+/** Dinaikkan bila daftar tipe di atas bertambah, supaya file yang dulu dilewati dibaca lagi. */
+export const mediaVersion = 1
 export const isSidecar = (name: string) => /^rk-post-[a-zA-Z0-9_-]+\.v1\.json$/.test(name)
 const platforms = { tt: 'tiktok', ig: 'instagram', tw: 'x', sr: 'showroom', idn: 'idn' } as const
 const kinds = { post: 'post', story: 'story', live: 'live', reel: 'short' } as const
@@ -35,7 +38,7 @@ const telegram =
 /** Memisahkan akhiran ` (1)` atau ` (1) (1)` dari nama. Tanda kurung di dalam caption tidak disentuh. */
 export function original(name: string): [string, string] {
   const m =
-    /^(.*_(?:\d{2}-\d{2}-\d{4}(?:_\d{1,3}){0,2}|\d{8}-\d{6}))((?: \(\d+\))+)((?:_\d{13})?\.[a-z0-9]+)$/i.exec(
+    /^(.*_(?:\d{2}-\d{2}-\d{4}(?:_\d{1,3}){0,2}(?:_audio)?|\d{8}-\d{6}))((?: \(\d+\))+)((?:_\d{13})?\.[a-z0-9]+)$/i.exec(
       name,
     )
   if (m) return [m[1] + m[3], m[2]]
@@ -51,7 +54,7 @@ export function legacy(full: string): Parsed | undefined {
   // ` (1)` ditambahkan pengelola file saat namanya bentrok. Isinya bisa saja postingan lain.
   const [name, copy] = original(full)
   const m =
-    /^(tt|tw|ig|sr|idn)_(post|story|live|reel)_([\p{L}\p{N}_.-]{1,128})_([a-z]+)_(\d{2})-(\d{2})-(\d{4})(?:_(\d{1,3}))?(?:_([^_]{1,200}))?(?:_(?:\d{2,4}|\d{13}))?\.(jpe?g|avif|heic|gif|webp|png|mp4|webm|mov)$/iu.exec(
+    /^(tt|tw|ig|sr|idn)_(post|story|live|reel)_([\p{L}\p{N}_.-]{1,128})_([a-z]+)_(\d{2})-(\d{2})-(\d{4})(?:_(\d{1,3}))?(?:_([^_]{1,200}))?(?:_(?:\d{2,4}|\d{13}))?\.(jpe?g|avif|heic|gif|webp|png|mp4|webm|mov|ts|flv|m4a|mp3)$/iu.exec(
       name,
     )
   if (m) {
@@ -66,11 +69,13 @@ export function legacy(full: string): Parsed | undefined {
       kind: kinds[type.toLowerCase() as keyof typeof kinds],
       slide: slot ? Number(slot) : undefined,
       // `_02_02` berarti slide 2 dengan nomor salinan 2. Angka 13 digit adalah cap waktu.
-      caption: (slot && /^\d{2}$/.test(tail)) || /^\d{13}$/.test(tail) ? '' : tail.trim(),
+      // `_audio` adalah suara postingan TikTok yang disimpan terpisah.
+      caption:
+        (slot && /^\d{2}$/.test(tail)) || /^\d{13}$/.test(tail) || /^audio$/i.test(tail) ? '' : tail.trim(),
     }
   }
   const live =
-    /^([\p{L}\p{N}_.-]{1,128})_(IDN|SR)_[a-z0-9_-]*_(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})\.(mp4|webm|mov)$/iu.exec(
+    /^([\p{L}\p{N}_.-]{1,128})_(IDN|SR)_[a-z0-9_-]*_(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})\.(mp4|webm|mov|ts|flv)$/iu.exec(
       name,
     )
   if (!live) return
@@ -194,7 +199,11 @@ export type FileRow = {
 export type NodeRow = FileRow & { roots: string[]; metadata?: Metadata }
 export function extensionOk(f: FileRow) {
   const ext = f.name.toLowerCase().split('.').pop()!
-  return (ext === 'jpg' ? 'jpeg' : ext === 'mov' ? 'quicktime' : ext) === f.mimeType.split('/')[1]
+  const type = f.mimeType.split('/')[1]
+  if (ext === 'ts' || ext === 'flv') return ext === 'ts' ? /^mp2ts?$/.test(type) : type === 'x-flv'
+  // Drive menamai tipe audio dari isinya, jadi `.m4a` bisa saja berisi MP3.
+  if (ext === 'm4a' || ext === 'mp3') return f.mimeType.startsWith('audio/')
+  return (ext === 'jpg' ? 'jpeg' : ext === 'mov' ? 'quicktime' : ext) === type
 }
 export const readable = (f: FileRow) =>
   validId.test(f.id) && !f.trashed && !f.driveId && f.capabilities?.canDownload === true
@@ -394,8 +403,9 @@ function* assembling(nodes: NodeRow[], routes: RouteMap = new Map()) {
     const known = legacy(f.name),
       data = known ?? guessed(f.name),
       guess = !known
-    const kind: Kind =
-      ['live', 'short'].includes(data.kind) && !f.mimeType.startsWith('video/')
+    const kind: Kind = f.mimeType.startsWith('audio/')
+      ? 'post'
+      : ['live', 'short'].includes(data.kind) && !f.mimeType.startsWith('video/')
         ? 'post'
         : data.kind === 'post' && data.platform === 'tiktok' && f.mimeType.startsWith('video/')
           ? 'short'

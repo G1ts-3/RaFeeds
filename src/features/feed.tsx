@@ -21,6 +21,7 @@ import {
   Maximize2,
 } from 'lucide-react'
 import {
+  audio,
   dateLabel,
   fmt,
   platforms,
@@ -49,6 +50,7 @@ import { reduced, useArrived } from '../ui/swipe'
 import { prepareAfter, setMuted, trackFocus, useMuted } from '../ui/focus'
 import { Lightbox } from './lightbox'
 import { Peek, useHold } from './peek'
+import { SaveButton } from './save'
 const opens = (p: Post) =>
   p.kind === 'short'
     ? '/video'
@@ -68,7 +70,7 @@ export type Reel = {
 }
 export const inReel = (p: Post) => p.kind !== 'story'
 export const target = (p: Post, reel?: Reel) => (reel && inReel(p) ? '/lihat/' + p.id : opens(p))
-export function Actions({ p, children }: { p: Post; children?: React.ReactNode }) {
+export function Actions({ p, a, children }: { p: Post; a?: Asset; children?: React.ReactNode }) {
   const { mark, notify } = useCore(),
     m = useMark(p.id)
   return (
@@ -96,6 +98,7 @@ export function Actions({ p, children }: { p: Post; children?: React.ReactNode }
       >
         <Bookmark />
       </button>
+      <SaveButton p={p} a={a} />
     </div>
   )
 }
@@ -149,7 +152,7 @@ export function Inline({ a, clock, filled }: { a: Asset; clock: { current: numbe
   if (!src) return null
   return (
     <video
-      className={'inline' + (shown ? ' shown' : '')}
+      className={'inline' + (shown ? ' shown' : '') + (audio(a) ? ' sound' : '')}
       src={src}
       muted={muted}
       autoPlay
@@ -250,7 +253,7 @@ export const Card = memo(function Card({
   )
   const caption = <Caption p={p} full={detail} />
   const actions = (
-    <Actions p={p}>
+    <Actions p={p} a={detail ? a : undefined}>
       {detail && len > 1 && (
         <div className="dots">
           {p.assets.map((item, n) => (

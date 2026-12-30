@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { useLocation } from 'react-router'
-import { ImageOff, Film, Play, ExternalLink } from 'lucide-react'
+import { ImageOff, Film, Music, Play, ExternalLink } from 'lucide-react'
 import { useCore, useFace } from '../app/session'
 import type { Source } from '../data/db'
 import { faceKey, faceUrl } from '../data/faces'
-import { video, type Asset, type Channel, type Post } from '../domain/model'
+import { audio, video, type Asset, type Channel, type Post } from '../domain/model'
 
 const avatarCache = new WeakMap<Source, Map<string, Promise<string>>>()
 
@@ -213,7 +213,8 @@ export function Picture({
   const here = useLocation().pathname,
     full = wanted ?? here.startsWith('/post/')
   const a = post.assets[index],
-    clip = video(a)
+    clip = video(a),
+    sound = audio(a)
   const { prefs, source } = useCore(),
     direct = !!source.direct
   const ref = useRef<HTMLSpanElement>(null),
@@ -233,17 +234,27 @@ export function Picture({
   }, [a, direct, eager])
   const { src: found, error } = useMedia(
     a,
-    (near || eager) && allowed,
+    (near || eager) && allowed && !sound,
     preview || (!a.local && !full),
     direct ? (tile ? 480 : full ? 2048 : 800) : undefined,
   )
   // Foto tanpa pratinjau di Drive dibuka dari file aslinya.
   const src = original ? '/drive/v3/files/' + a.id + '?alt=media' : found
   const desc =
-    (clip ? 'Video ' : 'Foto ') + (index + 1) + ' dari ' + post.assets.length + ', @' + post.channel.handle
+    (sound ? 'Audio ' : clip ? 'Video ' : 'Foto ') +
+    (index + 1) +
+    ' dari ' +
+    post.assets.length +
+    ', @' +
+    post.channel.handle
   return (
     <span ref={ref} className="picture">
-      {src && !broken ? (
+      {sound ? (
+        <span className="soundCover" role="img" aria-label={desc}>
+          <Music />
+          {!tile && <b>Audio</b>}
+        </span>
+      ) : src && !broken ? (
         <img
           className={(tile ? 'cover ' : '') + (direct ? (shown ? 'fade in' : 'fade') : '')}
           onLoad={() => show(true)}

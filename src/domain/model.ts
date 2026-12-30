@@ -80,9 +80,19 @@ export type Filter = {
   /** Sebanyak ini `ids` pertama tampil sesuai urutannya. Sisanya menurut tanggal arsip. */
   pinned?: number
 }
-export const video = (a: Asset) => a.mime.startsWith('video/')
+/** Bisa diputar, termasuk yang hanya berisi suara. */
+export const video = (a: Asset) => /^(video|audio)\//.test(a.mime)
+export const audio = (a: Asset) => a.mime.startsWith('audio/')
 export const typeOf = (p: Post) =>
-  p.kind === 'story' ? 'Story' : p.kind === 'live' ? 'Live' : p.assets.some(video) ? 'Video' : 'Foto'
+  p.kind === 'story'
+    ? 'Story'
+    : p.kind === 'live'
+      ? 'Live'
+      : p.assets.every(audio)
+        ? 'Audio'
+        : p.assets.some(video)
+          ? 'Video'
+          : 'Foto'
 export const fmt = (t: number) =>
   [...(t >= 3600 ? [Math.floor(t / 3600)] : []), Math.floor(t / 60) % 60, Math.floor(t % 60)]
     .map((v, i) => String(v).padStart(i || t < 3600 ? 2 : 1, '0'))

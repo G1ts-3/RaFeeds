@@ -54,6 +54,7 @@ public final class MainActivity extends Activity {
     private DriveGate gate;
     private FaceGate faces;
     private UpdateGate updates;
+    private SaveGate saves;
     private static final int PICK = 71;
     private ValueCallback<Uri[]> picked;
 
@@ -62,6 +63,7 @@ public final class MainActivity extends Activity {
         gate = new DriveGate(this);
         faces = new FaceGate(this);
         updates = new UpdateGate(this);
+        saves = new SaveGate(this, gate);
         view = new WebView(this);
         view.setBackgroundColor(0);
         // WebView mengabaikan padding miliknya sendiri, jadi jarak dari status bar dipasang di pembungkusnya.
@@ -136,6 +138,7 @@ public final class MainActivity extends Activity {
         }
         if (path.equals("/auth/connect")) return json(gate.connect(uri.getQueryParameter("mode")).toString());
         if (path.equals("/auth/forget")) {
+            SaveGate.cancel();
             gate.forget();
             faces.clear();
             return json("{}");
@@ -149,9 +152,17 @@ public final class MainActivity extends Activity {
         m = MEDIA.matcher(path);
         if (m.matches()) {
             String id = m.group(1), type = String.valueOf(uri.getQueryParameter("type"));
-            if (!type.matches("video/(mp4|webm|quicktime)")) return error(404, "Not Found");
+            if (!type.matches("video/(mp4|webm|quicktime|mp2ts?|x-flv)|audio/(mp4|mpeg|x-m4a)")) return error(404, "Not Found");
             // Wadah QuickTime dari HP umumnya kompatibel dengan pembaca MP4.
             String version = version(uri);
+            String from = uri.getQueryParameter("from");
+            if (from != null) {
+                // Potongan biasa tanpa Range, karena WebView menghitung posisi Range dengan bilangan 2 GB.
+                long at = Long.parseLong(from), size = Long.parseLong(uri.getQueryParameter("size"));
+                long length = Math.min(Long.parseLong(uri.getQueryParameter("length")), size - at);
+                if (at < 0 || length <= 0 || length > 1 << 30) return error(416, "Range Not Satisfiable");
+                return stream(start -> gate.media(id, version, at + start), length, "application/octet-stream", null);
+            }
             return stream(start -> gate.media(id, version, start), Long.parseLong(uri.getQueryParameter("size")),
                 "video/quicktime".equals(type) ? "video/mp4" : type, range);
         }
@@ -163,6 +174,7 @@ public final class MainActivity extends Activity {
         if (path.startsWith("/faces/")) return faces(path, uri);
         if (path.startsWith("/update/")) return update(path);
         if (path.startsWith("/screen/")) return screen(path);
+        if (path.startsWith("/save/")) return save(path, String.valueOf(uri.getQueryParameter("id")));
         m = THUMB.matcher(path);
         if (m.matches()) {
             String id = m.group(2), version = version(uri);
@@ -293,6 +305,20 @@ public final class MainActivity extends Activity {
                 case "/update/install": return json(new JSONObject().put("result", updates.install()).toString());
                 default: return error(404, "Not Found");
             }
+        } catch (JSONException e) { return error(502, "Bad Gateway"); }
+    }
+
+    private WebResourceResponse save(String path, String id) {
+        try {
+            if (path.equals("/save/state")) return json(SaveGate.state().toString());
+            if (path.equals("/save/cancel")) {
+                SaveGate.cancel();
+                return json("{}");
+            }
+            if (path.equals("/save/start") && id.matches("[a-zA-Z0-9_-]{1,256}")) {
+                return json(new JSONObject().put("result", saves.start(id)).toString());
+            }
+            return error(404, "Not Found");
         } catch (JSONException e) { return error(502, "Bad Gateway"); }
     }
 

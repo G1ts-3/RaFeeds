@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { EyeOff, X } from 'lucide-react'
-import { resume, video, type Asset, type Post } from '../domain/model'
+import { audio, resume, video, type Asset, type Post } from '../domain/model'
 import { useCore } from '../app/session'
 import { MediaError, Picture, useMedia } from '../ui/media'
 import { playPause, Unclean, useJump } from '../ui/jump'
@@ -56,7 +56,7 @@ function Clip({
         <video
           ref={ref}
           src={src}
-          className={ready ? 'shown' : ''}
+          className={(ready ? 'shown' : '') + (audio(a) ? ' sound' : '')}
           controls={!clean}
           {...jump.touch(clean ? () => playPause(ref.current) : undefined)}
           playsInline
@@ -262,7 +262,7 @@ export function Lightbox({
         }}
       >
         <Author p={p} />
-        <Actions p={p} />
+        <Actions p={p} a={p.assets[at]} />
       </div>
     </div>,
     document.body,

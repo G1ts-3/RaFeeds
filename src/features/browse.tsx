@@ -23,7 +23,7 @@ import { Card, Continue, Grid, useClips } from './feed'
 function Types({ active, set, types }: { active?: string; set: (type: string) => void; types?: string[] }) {
   return (
     <div className="tabs">
-      {['', 'Foto', 'Video', 'Story', 'Live']
+      {['', 'Foto', 'Video', 'Story', 'Live', 'Audio']
         .filter((t) => !t || !types || types.includes(t) || t === active)
         .map((t) => (
           <button key={t} aria-pressed={(active || '') === t} onClick={() => set(t)}>

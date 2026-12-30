@@ -40,6 +40,22 @@ Bila disetujui, pakai alur otorisasi server resmi dengan secret di server, sesi 
 - Hemat data mematikan autoplay, prefetch video dan unduhan resolusi asli tanpa aksi. Mode normal mempersiapkan maksimal satu preview berikutnya jika jaringan memungkinkan.
 - Periksa codec aktual. Uji MP4 H.264/AAC, file rusak dan codec yang tidak bisa diputar. Bedakan error jaringan dan decode.
 
+## Format rekaman live dan audio (v0.13.0)
+
+- WebView tidak bisa memutar MPEG-TS dan FLV, tetapi mendukung isinya (H.264 dan AAC). `src/media/remux.ts` memindahkan bingkai itu ke potongan MP4 tanpa mengubah isinya, dan `src/media/stream.ts` mengalirkannya lewat Media Source. Tidak ada library tambahan.
+- Hanya sekitar 30 detik ke depan dan ke belakang yang disimpan di memori. Posisi byte dicari dengan beberapa pembacaan kecil serentak, karena satu permintaan Drive menunggu sekitar satu detik.
+- Rekaman yang siarannya terputus bisa berisi loncatan waktu, durasi yang mustahil, nomor jalur baru, atau format yang berganti dari TS ke FLV di tengah file. Semuanya ditemukan di arsip nyata dan punya uji di `tests/unit/remux.test.ts` atau fixture buatan sendiri.
+- Posisi dikirim sebagai `from` dan `length` di alamat `/media`, bukan header Range, karena WebView menghitung panjang respons dengan bilangan 2 GB.
+- Di web, format TS dan FLV masih dibuka lewat Drive. Audio memakai pemutar video dengan sampul.
+
+## Unduhan ke perangkat (v0.13.0)
+
+- `SaveGate` menerima ID file saja. Nama, tipe, ukuran dan MD5 dibaca dari Drive, lalu file ditulis ke MediaStore. `DownloadManager` tidak dipakai karena menyimpan header token di basis datanya.
+- Antrean satu per satu. Koneksi yang putus dilanjutkan dari byte terakhir, dan hasilnya dicocokkan dengan MD5. File yang gagal, dibatalkan, atau tertinggal karena aplikasi dimatikan dihapus.
+- File di atas 10 MB memakai layanan latar depan `dataSync`. Android 15 membatasi jenis ini enam jam per hari.
+- MIUI tidak selalu menampilkan tombol Batal di notifikasi, jadi tombol yang sama ada di dialog Unduh.
+- File yang diunduh bisa dibaca aplikasi lain yang punya izin Galeri dan tidak ikut terhapus saat akun dikeluarkan.
+
 ## Anggaran awal yang harus diukur
 
 | Ukuran | Target | Cara periksa |

@@ -24,6 +24,7 @@ import {
   X,
 } from 'lucide-react'
 import {
+  audio,
   dateLabel,
   day,
   fmt,
@@ -179,7 +180,7 @@ function Live({ p, from }: { p: Post; from?: number }) {
             Tampilan bersih
           </button>
         )}
-        <Actions p={p} />
+        <Actions p={p} a={a} />
       </div>
     </div>
   )
@@ -433,7 +434,7 @@ function Slide({
                 playsInline
                 muted={muted}
                 loop={!story}
-                className={visible ? 'shown' : ''}
+                className={(visible ? 'shown' : '') + (audio(a) ? ' sound' : '')}
                 onLoadedData={() => reveal(true)}
                 onTimeUpdate={(e) => {
                   seek(e.currentTarget.currentTime)
@@ -576,7 +577,7 @@ function Slide({
             <Link to={'/kreator/' + p.channel.id} aria-label="Profil" onClick={profile}>
               <Avatar c={p.channel} />
             </Link>
-            <Actions p={p} />
+            <Actions p={p} a={a} />
             {!failed && isVideo && (
               <button
                 className="icon"

@@ -1,5 +1,6 @@
 import { openDB, deleteDB, type DBSchema, type IDBPDatabase } from 'idb'
 import {
+  typeOf,
   mergeMarks,
   match,
   normalized,
@@ -50,6 +51,8 @@ export interface Source {
   photo?: string
   /** Aplikasi Android: pratinjau dan video dilayani langsung, dengan cache di HP. */
   direct?: boolean
+  /** Nama untuk file yang diunduh di browser. */
+  fileName: (asset: Post['assets'][number]) => Promise<string>
   prefetch?: (asset: Post['assets'][number], fresh: boolean) => void
   probe?: (asset: Post['assets'][number], signal: AbortSignal) => Promise<void>
   close: (erase: boolean) => Promise<void>
@@ -136,14 +139,7 @@ export function channelsFor(posts: Post[]) {
     if (!c.avatar && p.channel.avatar) c.avatar = p.channel.avatar
     if (!p.channel.guess) delete c.guess
     c.count++
-    const type =
-      p.kind === 'story'
-        ? 'Story'
-        : p.kind === 'live'
-          ? 'Live'
-          : p.assets.some((a) => a.mime.startsWith('video/'))
-            ? 'Video'
-            : 'Foto'
+    const type = typeOf(p)
     if (!c.types.includes(type)) c.types.push(type)
     map.set(c.id, c)
   }

@@ -258,6 +258,27 @@ describe('D01 D02 S02 · aturan impor', () => {
     expect(all.find((c) => c.id === real.id)?.guess).toBeUndefined()
     expect(all.find((c) => c.id === free.id)).toMatchObject({ guess: true, count: 1, name: 'Konser Nara' })
   })
+  it('siaran .ts dan .flv serta suara .m4a ikut tampil', () => {
+    const { posts, review } = assemble([
+      { ...row('ts'), name: 'tt_live_nara_sabtu_12-12-2026.ts', mimeType: 'video/mp2ts' },
+      { ...row('flv'), name: 'tt_live_nara_sabtu_12-12-2026.flv', mimeType: 'video/x-flv' },
+      { ...row('m1'), name: 'tt_story_nara_sabtu_12-12-2026_audio.m4a', mimeType: 'audio/mpeg' },
+      { ...row('m2'), name: 'tt_post_nara_sabtu_12-12-2026_audio (1).m4a', mimeType: 'audio/mp4' },
+      { ...row('palsu'), name: 'tt_live_nara_sabtu_12-12-2026.ts', mimeType: 'video/mp4' },
+    ])
+    expect(review).toEqual([])
+    const of = (id: string) => posts.find((p) => p.assets[0].id === id)
+    expect(posts).toHaveLength(4)
+    expect([of('ts')?.kind, of('flv')?.kind, of('m1')?.kind, of('m2')?.kind]).toEqual([
+      'live',
+      'live',
+      'post',
+      'post',
+    ])
+    expect(posts.map((p) => p.caption).join('')).toBe('')
+    expect(new Set(posts.map((p) => p.channel.id)).size).toBe(1)
+    expect(channelsFor(posts)[0].types.sort()).toEqual(['Audio', 'Live'])
+  })
   it('unduhan Telegram masuk satu kanal dan salinannya tampil sekali', () => {
     const { posts, review } = assemble([
       { ...row('a'), name: '-1234567890123456789_121.jpg', size: '10' },

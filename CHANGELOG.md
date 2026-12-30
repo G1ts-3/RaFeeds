@@ -1,5 +1,17 @@
 # Catatan perubahan
 
+## v0.13.0
+
+### Ditambahkan
+- Tombol **Unduh** di samping Simpan menyimpan foto, video, atau audio asli ke HP. Foto dan video masuk ke Galeri, album **RaFeeds**. Audio masuk ke folder Musik. Tersedia juga di menu yang muncul saat postingan ditahan.
+- Dari album, kamu bisa mengunduh satu media yang sedang dilihat atau semuanya sekaligus. File yang sudah pernah disimpan tidak diunduh dua kali.
+- Unduhan besar tetap berjalan saat aplikasi ditinggal, dengan kemajuannya di notifikasi. Ketuk **Unduh** lagi untuk melihat kemajuan atau membatalkan. File 100 MB ke atas ditanyakan dulu.
+- Rekaman live `.ts` dan `.flv` bisa ditonton di aplikasi Android, termasuk digeser ke menit mana pun, tanpa mengunduh seluruh file.
+- Audio `.m4a` dan `.mp3` bisa diputar. Filter **Audio** tersedia di Jelajah.
+
+### Diubah
+- Arsip dibaca ulang sekali setelah pembaruan ini supaya file dengan format baru ikut muncul. Favorit, simpanan, dan riwayat tidak berubah.
+
 ## v0.12.1
 
 ### Diubah

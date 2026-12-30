@@ -7,7 +7,7 @@
 <a href="https://github.com/G1ts-3/RaFeeds/releases/latest"><img src="assets/download.gif" alt="Unduh RaFeeds" width="420"></a>
 
 ![Android](https://img.shields.io/badge/ANDROID-8.0%2B-75E2BF?style=flat-square&labelColor=101315)
-![Versi](https://img.shields.io/badge/VERSI-0.12.1-FFC85A?style=flat-square&labelColor=101315)
+![Versi](https://img.shields.io/badge/VERSI-0.13.0-FFC85A?style=flat-square&labelColor=101315)
 ![React](https://img.shields.io/badge/REACT-19%20%2F%20TYPESCRIPT-7CC4FF?style=flat-square&labelColor=101315)
 ![Drive](https://img.shields.io/badge/GOOGLE%20DRIVE-HANYA%20DIBACA-FF9CC8?style=flat-square&labelColor=101315)
 
@@ -72,7 +72,13 @@ Belum punya arsip? Pilih **Coba demo** untuk melihat aplikasinya tanpa akun Goog
 - Ketuk dua kali di sisi kanan video untuk maju 5 detik, di sisi kiri untuk mundur 5 detik. Terus ketuk untuk melompat lebih jauh.
 - Video tampil utuh tanpa terpotong. Ada tombol untuk memenuhi layar kalau kamu lebih suka begitu.
 - Ikon mata menyembunyikan semua tombol dan keterangan, jadi hanya videonya yang terlihat.
-- Rekaman live panjang dialirkan langsung dari Drive dan bisa dilanjutkan dari posisi terakhir.
+- Rekaman live panjang dialirkan langsung dari Drive dan bisa dilanjutkan dari posisi terakhir. Format MP4, TS, dan FLV didukung.
+- Audio M4A dan MP3 juga bisa diputar, dengan filter **Audio** di Jelajah.
+
+**📥 Simpan ke HP**
+- Tombol **Unduh** di samping Simpan menyimpan file aslinya ke Galeri, album **RaFeeds**. Audio masuk ke folder Musik.
+- Dari album, pilih satu media yang sedang dilihat atau semuanya sekaligus.
+- Unduhan besar tetap berjalan saat aplikasi ditinggal. Ketuk **Unduh** lagi untuk melihat kemajuannya atau membatalkan.
 
 **👆 Tahan untuk pratinjau**
 - Tahan postingan di Jelajah, halaman kreator, atau Koleksi. Foto atau videonya muncul tanpa pindah halaman.

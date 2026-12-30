@@ -2,6 +2,7 @@ import { type Asset, type Scope } from '../domain/model'
 import {
   assembleSoftly,
   folder,
+  mediaVersion,
   validId,
   readable,
   type FileRow,
@@ -11,6 +12,7 @@ import {
 import { allNodes, closeDB, database, replacePosts, type Source } from './db'
 import { ApiError, scan, type Reader } from '../sync/scan'
 import { boundedBytes, byteCount, maxMedia, sniff, validateRange } from '../media/limits'
+import { remuxed, wrapped } from '../media/stream'
 export const permission = 'https://www.googleapis.com/auth/drive.file'
 const fields =
   'id,name,parents,driveId,trashed,mimeType,size,modifiedTime,createdTime,version,capabilities(canDownload),imageMediaMetadata(width,height),videoMediaMetadata(width,height,durationMillis)'
@@ -142,7 +144,7 @@ export type Account = {
   photoLink?: string
 }
 /** Dinaikkan saat aturan penyusunan berubah, supaya indeks lama disusun ulang tanpa memindai Drive. */
-const indexVersion = 7
+const indexVersion = 8
 export async function drive(
   token: string | null,
   seconds = Infinity,
@@ -230,11 +232,15 @@ export async function drive(
       located = false
       rebuild = true
     }
+    const stale = (await db.get('sync', 'media')) !== mediaVersion
+    // File yang dulu dilewati karena tipenya tidak tercatat, jadi foldernya dibaca ulang sekali.
+    if (stale && (await db.get('sync', 'complete'))) rebuild = true
     await locate()
     const current = revision
     if (!src.roots.length) return { added: 0, missing: true }
     const result = await scan(db, api, src.roots, signal, progress, rebuild)
     if (shifted) await db.put('sync', wide, 'wide')
+    if (stale) await db.put('sync', mediaVersion, 'media')
     // Folder yang hilang atau dibuat ulang dicari lagi pada sinkronisasi berikutnya.
     if (result.limited) located = false
     if (result.unchanged && active.size && (await db.get('sync', 'built')) === indexVersion)
@@ -313,21 +319,30 @@ export async function drive(
         if (!row || !readable(row) || !row.roots.some((r) => src.roots.includes(r)))
           throw Error('Akses file tidak tersedia.')
         const v = row.version ?? row.modifiedTime ?? ''
-        if (preview || !row.mimeType.startsWith('video/'))
+        if (preview || row.mimeType.startsWith('image/'))
           return {
             src: '/thumb/' + checked(key) + '?' + new URLSearchParams({ v, w: String(width) }),
             dispose: () => {},
           }
         const size = byteCount(row.size)
         if (!size) throw Error('Ukuran video tidak diketahui.')
-        const query = new URLSearchParams({ v, size: String(size), type: row.mimeType })
+        const query = new URLSearchParams({ v, size: String(size), type: row.mimeType }),
+          live = wrapped(row.mimeType)
+        if (live)
+          return remuxed(
+            (from, length) => '/media/' + checked(key) + '?' + query + '&from=' + from + '&length=' + length,
+            size,
+            a.duration,
+          )
         return { src: '/media/' + checked(key) + '?' + query, dispose: () => {} }
       }
       const id = preview && a.preview ? a.preview : a.id
       const f = await authorize(id, id === a.id ? a.version : undefined),
         size = byteCount(f.size)
       abort.throwIfAborted()
-      if (preview && f.mimeType.startsWith('video/')) throw Error('Pratinjau tidak tersedia.')
+      if (wrapped(f.mimeType))
+        throw Error('Format ini diputar di aplikasi Android. Di sini, buka lewat Drive.')
+      if (preview && !f.mimeType.startsWith('image/')) throw Error('Pratinjau tidak tersedia.')
       if (preview && size && size > 2 * 1024 * 1024) throw Error('Ketuk untuk memuat foto asli.')
       if (!size || size > maxMedia)
         throw Error('Media besar atau tanpa informasi ukuran perlu dibuka di Drive.')
@@ -372,6 +387,8 @@ export async function drive(
           ? user.photoLink
           : undefined,
     direct: token === null,
+    fileName: async (a) =>
+      (active.get(a.id) ?? ((await db.get('nodes', a.id)) as NodeRow | undefined))?.name ?? 'rafeeds',
     prefetch: (a, fresh) => {
       if (token !== null || !byteCount(a.size)) return
       const query = new URLSearchParams({ v: a.version, size: a.size!, fresh: fresh ? '1' : '0' })

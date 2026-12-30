@@ -216,3 +216,12 @@ Foto dan klip privat kecil dibatasi 8 MiB, dengan batas 2 MiB untuk pratinjau. V
 - Redmi (jumlah saja): 6.079 file Telegram terindeks. Kanal turun dari 3.139 ke 168. Tidak ada favorit atau simpanan yang kehilangan postingan.
 - Hanya folder `RaKeepsake` yang dibaca. Folder Drive lain tidak ikut.
 - Belum diuji: sinkronisasi di HP saat unggahan nyata sedang berjalan (baru lewat uji unit), Samsung A15.
+
+## Versi 0.13.0 · Rekaman TS/FLV, audio, unduh ke HP (30 Desember 2026)
+
+- Format baru: `src/media/remux.ts` dan `stream.ts` (Media Source), tipe baru di `importer.ts`, `mediaVersion` memicu satu pembacaan ulang penuh. Rincian di [docs/10](docs/10-MEDIA.md).
+- Unduhan: `SaveGate.java`, `SaveService.java`, rute `/save/start`, `/save/state`, `/save/cancel`, dan `src/features/save.tsx`. Demo dan Drive web memakai unduhan browser.
+- Redmi, Android 12 (jumlah saja): 35 rekaman live berputar dan melompat ke 50%, 95%, 10%. 17 audio berputar. Lompatan umumnya 1 sampai 6 detik, terlama 11 detik.
+- Unduhan di Redmi: foto, video, MP3, M4A, TS dan video 37 MB tersimpan utuh menurut MD5. File yang sama tidak diunduh ulang. Unduhan 624 MB berjalan di latar, dibatalkan dari dialog, dan sisanya terhapus. Sisa unduhan setelah aplikasi dimatikan terhapus saat dibuka lagi.
+- Otomatis: 45 uji unit, 21 E2E Chromium, pemeriksaan bundel aplikasi dan pemutaran fixture lulus. Langkah: `npx vitest run`, `npm run test:e2e -- --project=chromium`.
+- Belum diuji: Samsung A15 dan Android 13 ke atas (izin notifikasi, batas waktu layanan), Android 8 dan 9 (izin penyimpanan), unduhan yang putus jaringan di tengah, tombol Batal di notifikasi, WebKit.

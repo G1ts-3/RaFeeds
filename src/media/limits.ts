@@ -61,6 +61,10 @@ export function sniff(bytes: Uint8Array, mime: string) {
     case 'video/mp4':
     case 'video/quicktime':
       return head.slice(4, 8) === 'ftyp'
+    case 'audio/mp4':
+    case 'audio/x-m4a':
+    case 'audio/mpeg':
+      return head.slice(4, 8) === 'ftyp' || head.startsWith('ID3') || (bytes[0] === 255 && bytes[1] >= 224)
     default:
       return false
   }

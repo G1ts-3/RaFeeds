@@ -55,6 +55,7 @@ export async function demo(epoch: number): Promise<Source> {
     signal: abort.signal,
     name: 'Data contoh',
     sync: async () => ({ added: 0 }),
+    fileName: async (a) => a.local?.split('/').pop() ?? 'rafeeds',
     open: async (a, signal, preview) => {
       abort.signal.throwIfAborted()
       signal.throwIfAborted()
