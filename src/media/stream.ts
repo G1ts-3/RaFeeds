@@ -86,6 +86,16 @@ export const plausible = (size: number, seconds?: number) =>
 const ahead = 30,
   behind = 30,
   part = 64 * 1024 * 1024
+
+// Sebelum metadata pertama, Chromium bisa melaporkan kegagalan jaringan sebagai format tak didukung.
+type Playback = Pick<HTMLMediaElement, 'src' | 'error'>
+const interrupted = new WeakMap<Playback, string>()
+export function playbackError(el: Playback) {
+  return el.error?.code === 2 || interrupted.get(el) === el.src
+    ? 'Sambungan media terputus.'
+    : 'Format ini belum bisa diputar di perangkatmu.'
+}
+
 /**
  * Memutar MPEG-TS dan FLV lewat Media Source tanpa mengunduh seluruh file. `address` memberi alamat
  * untuk rentang byte. Posisi dikirim di alamat karena WebView tidak bisa membuka Range di atas 2 GB.
@@ -132,14 +142,17 @@ export function remuxed(address: (from: number, length: number) => string, size:
       let at = from,
         failed = 0
       while (at < until) {
+        signal.throwIfAborted()
+        const start = at
         try {
-          const response = await fetch(address(at, Math.min(part, until - at)), { signal })
+          const response = await fetch(address(start, Math.min(part, until - start)), { signal })
           if (!response.ok || !response.body) throw Error('HTTP ' + response.status)
           const reader = response.body.getReader()
           try {
             for (;;) {
               const { done, value } = await reader.read()
               if (done) break
+              if (!value.length) continue
               failed = 0
               at += value.length
               yield value
@@ -147,7 +160,8 @@ export function remuxed(address: (from: number, length: number) => string, size:
           } finally {
             await reader.cancel().catch(() => {})
           }
-          if (at < until && at < from + 1) throw Error('kosong')
+          // Ukur kemajuan per respons, termasuk sambungan setelah sebagian data sudah diterima.
+          if (at === start) throw new TypeError('Respons media kosong.')
         } catch (e) {
           if (signal.aborted || ++failed > 3) throw e
           await new Promise((done) => setTimeout(done, 700 * failed))
@@ -406,6 +420,7 @@ export function remuxed(address: (from: number, length: number) => string, size:
           b.remove(0, Infinity)
           await idle(b)
         }
+        signal.throwIfAborted()
         moving = false
         end = goal
         let at = 0
@@ -431,23 +446,33 @@ export function remuxed(address: (from: number, length: number) => string, size:
       } catch (e) {
         if (signal.aborted || media.readyState !== 'open') return
         for (const b of Object.values(buffers)) await idle(b)
-        if (media.readyState === 'open')
-          media.endOfStream(
-            e instanceof TypeError || /^HTTP/.test(String((e as Error).message)) ? 'network' : 'decode',
-          )
+        if (signal.aborted || media.readyState !== 'open') return
+        const network = e instanceof TypeError || /^HTTP/.test(String((e as Error).message))
+        if (network) interrupted.set(el, src)
+        media.endOfStream(network ? 'network' : 'decode')
       }
     }
+    let handledSeek: number | undefined
     el.addEventListener(
       'seeking',
       () => {
-        if (!inside(el.currentTime)) void go(el.currentTime, 150)
+        handledSeek = el.currentTime
+        if (moving || !inside(handledSeek)) void go(handledSeek, 150)
+      },
+      { signal: life.signal },
+    )
+    el.addEventListener(
+      'seeked',
+      () => {
+        handledSeek = undefined
       },
       { signal: life.signal },
     )
     // Celah kecil karena siaran putus atau bingkai kunci yang terlambat dilewati.
     const skip = setInterval(() => {
       const t = el.currentTime
-      if (moving) return
+      // currentTime dan seeking berubah sebelum event seeking. Saat itu buffer masih milik posisi lama.
+      if (moving || (el.seeking && t !== handledSeek)) return
       if (el.seeking ? inside(t) : inside(t + 0.1)) return
       for (let i = 0; i < el.buffered.length; i++) {
         const s = el.buffered.start(i)

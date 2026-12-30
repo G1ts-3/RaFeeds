@@ -48,14 +48,15 @@ function useArchive({ source, leave, notify }: SessionProps) {
     [channels, setChannels] = useState<Channel[]>([])
   const [ready, setReady] = useState(false),
     [busy, setBusy] = useState(''),
-    [fresh, setFresh] = useState(0),
+    [fresh, setFresh] = useState<string[]>([]),
     [version, setVersion] = useState(0),
-    [status, setStatus] = useState<SyncResult>()
-  const syncing = useRef(false),
+    [status, setStatus] = useState<Pick<SyncResult, 'limited' | 'missing' | 'review'>>()
+  const syncing = useRef<Promise<void> | null>(null),
     last = useRef(0),
+    retry = useRef(0),
     memory = useRef(new Map<string, unknown>())
   const db = source.db
-  const [mix, setMix] = useState({ feed: 0, lead: 0, explore: 0 })
+  const [mix, setMix] = useState({ feed: 0, lead: [] as string[], explore: 0 })
   const [order, setOrder] = useState<Order>('acak')
   const isEmpty = useRef(true)
   isEmpty.current = !channels.length
@@ -160,71 +161,114 @@ function useArchive({ source, leave, notify }: SessionProps) {
       failure()
     }
   }
-  const sync = useCallback(
-    async (manual = true, rebuild = false) => {
-      if (syncing.current || source.signal.aborted) return
+  const runSync = useCallback(
+    async (manual: boolean, rebuild: boolean) => {
       if (!navigator.onLine && isDrive(source)) {
         notify('Kamu sedang offline.')
         return
       }
-      syncing.current = true
-      last.current = Date.now()
       // Pemeriksaan otomatis berjalan diam-diam bila arsip sudah tampil.
-      const quiet = !manual && channels.length > 0
+      const empty = isEmpty.current
+      const quiet = !manual && (!empty || last.current > 0)
       if (!quiet) setBusy('Memeriksa pembaruan…')
       try {
         const result = await source.sync((total) => {
           if (!quiet) setBusy('Menyusun arsip · ' + total + ' file ditemukan')
         }, rebuild)
         if (source.signal.aborted) return
-        setStatus(result)
-        if (result.added && location.pathname === '/' && channels.length > 0 && !result.limited) {
-          // Daftar di layar belum diganti, tetapi tandanya sudah mengikuti postingan yang baru.
-          ;(await recall())()
-          setFresh(result.added)
-        } else {
-          if (!isDrive(source) || result.limited || result.added || manual || !channels.length)
-            await refresh()
-          if (manual)
-            notify(
-              result.missing
-                ? 'Folder RaKeepsake belum ada di akun ini.'
-                : result.limited
-                  ? 'Beberapa file belum bisa dibaca dengan izin sekarang.'
-                  : result.added
-                    ? 'Arsip diperbarui.'
-                    : 'Arsip sudah mutakhir.',
-            )
+        retry.current = result.limited ? 300000 : result.missing ? 60000 : 0
+        const { limited, missing, review } = result
+        setStatus((old) =>
+          old && old.missing === missing && old.limited === limited && old.review === review
+            ? old
+            : { limited, missing, review },
+        )
+        if (result.changed || result.replaced || manual || !isDrive(source)) {
+          await refresh()
+          if (source.signal.aborted) return
+          if (empty || rebuild || result.replaced) setFresh([])
+          else if (result.addedFeed?.length || result.removed?.length) {
+            const removed = new Set(result.removed)
+            setFresh((prior) => [
+              ...new Set([...(result.addedFeed ?? []), ...prior.filter((id) => !removed.has(id))]),
+            ])
+          }
         }
+        if (manual)
+          notify(
+            result.missing
+              ? 'Folder RaKeepsake belum ada di akun ini.'
+              : result.limited
+                ? 'Beberapa file belum bisa dibaca dengan izin sekarang.'
+                : result.changed
+                  ? 'Arsip diperbarui.'
+                  : 'Arsip sudah mutakhir.',
+          )
       } catch (e) {
         if (!source.signal.aborted) {
+          retry.current = Math.min(300000, Math.max(30000, retry.current * 2))
           await refresh().catch(failure)
           if (!quiet) notify(e instanceof Error ? e.message : 'Gagal menyusun arsip.')
         }
       } finally {
-        syncing.current = false
+        last.current = Date.now()
         setBusy('')
       }
     },
-    [source, refresh, recall, channels.length, notify, failure],
+    [source, refresh, notify, failure],
+  )
+  const sync = useCallback(
+    async (manual = true, rebuild = false) => {
+      // Ketukan pengguna bisa datang saat pemeriksaan otomatis sedang menunggu Drive.
+      if (syncing.current && manual) {
+        setBusy('Menunggu pemeriksaan Drive…')
+        await syncing.current
+      }
+      if (source.signal.aborted) return
+      if (!syncing.current)
+        syncing.current = runSync(manual, rebuild).finally(() => {
+          syncing.current = null
+        })
+      return syncing.current
+    },
+    [source, runSync],
   )
   useEffect(() => {
     if (!isDrive(source) || !ready) return
-    const check = () => {
-      if (!document.hidden && navigator.onLine && Date.now() - last.current > 60000) void sync(false)
+    let timer = 0,
+      resumed = false,
+      stopped = false
+    const interval = prefs.saver ? 60000 : 15000
+    const available = () => !stopped && !source.signal.aborted && !document.hidden && navigator.onLine
+    const schedule = (delay: number) => {
+      clearTimeout(timer)
+      if (available()) timer = window.setTimeout(check, delay)
     }
-    // Beri waktu halaman pertama untuk tampil sebelum memeriksa Drive.
-    const first = setTimeout(check, isEmpty.current ? 0 : 1500)
-    const timer = setInterval(check, 300000)
-    document.addEventListener('visibilitychange', check)
-    window.addEventListener('online', check)
+    const check = async () => {
+      if (!available()) return
+      if (syncing.current) return schedule(2000)
+      resumed = false
+      await sync(false)
+      // Bila jaringan pulih saat permintaan lama masih berjalan, segera cek lagi setelah selesai.
+      schedule(resumed ? 2000 : Math.max(interval, retry.current))
+    }
+    // Satukan peristiwa online dan kembali ke aplikasi yang terjadi hampir bersamaan.
+    const resume = () => {
+      resumed = available()
+      schedule(Math.max(0, last.current + 2000 - Date.now()))
+    }
+    schedule(last.current ? interval : isEmpty.current ? 0 : 1500)
+    document.addEventListener('visibilitychange', resume)
+    window.addEventListener('online', resume)
+    window.addEventListener('offline', resume)
     return () => {
-      clearTimeout(first)
-      clearInterval(timer)
-      document.removeEventListener('visibilitychange', check)
-      window.removeEventListener('online', check)
+      stopped = true
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', resume)
+      window.removeEventListener('online', resume)
+      window.removeEventListener('offline', resume)
     }
-  }, [source, ready, sync])
+  }, [source, ready, sync, prefs.saver])
   useEffect(() => {
     document.documentElement.dataset.theme = prefs.theme
     const mq = matchMedia('(prefers-color-scheme: dark)')
@@ -285,7 +329,7 @@ function useArchive({ source, leave, notify }: SessionProps) {
     channels,
     ready,
     busy,
-    fresh,
+    fresh: fresh.length,
     status,
     sync,
     refresh,
@@ -295,7 +339,8 @@ function useArchive({ source, leave, notify }: SessionProps) {
     setOrder,
     /** Mengacak ulang halaman, lalu memeriksa Drive di latar. */
     renew: (where: 'feed' | 'explore') => {
-      setMix((m) => ({ ...m, [where]: m[where] + 1, lead: 0 }))
+      setMix((m) => ({ ...m, [where]: m[where] + 1, lead: where === 'feed' ? fresh : m.lead }))
+      if (where === 'feed') setFresh([])
       window.scrollTo(0, 0)
       void sync(false)
     },
@@ -303,8 +348,7 @@ function useArchive({ source, leave, notify }: SessionProps) {
     showNew: () => {
       // Yang baru tampil paling atas, sisanya diacak.
       setMix((m) => ({ ...m, feed: m.feed + 1, lead: fresh }))
-      setFresh(0)
-      void refresh()
+      setFresh([])
       window.scrollTo(0, 0)
     },
   }
@@ -357,23 +401,32 @@ export function useBack() {
   }, [nav])
 }
 export type Order = 'acak' | 'baru' | 'lama'
-export type Mix = { order: Order; stamp: number; lead?: number }
-const orders = new WeakMap<Source, Map<string, Promise<string[]>>>()
+export type Mix = { order: Order; stamp: number; lead?: string[] }
+const orders = new WeakMap<Source, Map<string, { version: number; job: Promise<string[]> }>>()
 /** Urutan acak disimpan selama app terbuka, jadi kembali ke halaman tidak mengubah posisinya. */
-function ordered(source: Source, filter: Filter, { order, stamp, lead = 0 }: Mix, version: number) {
-  const map = orders.get(source) ?? new Map<string, Promise<string[]>>()
+function ordered(source: Source, filter: Filter, { order, stamp, lead = [] }: Mix, version: number) {
+  const map = orders.get(source) ?? new Map<string, { version: number; job: Promise<string[]> }>()
   orders.set(source, map)
-  const key = JSON.stringify([filter, order, order === 'acak' ? stamp : version])
-  let job = map.get(key)
-  if (!job) {
-    if (map.size > 12) map.delete(map.keys().next().value!)
-    job = matchingIds(source.db, filter).then((ids) => {
-      if (!ids.length) map.delete(key)
-      return order === 'lama' ? ids.reverse() : [...ids.slice(0, lead), ...shuffle(ids.slice(lead))]
-    })
-    job.catch(() => map.delete(key))
-    map.set(key, job)
-  }
+  const key = JSON.stringify([filter, order, stamp])
+  const previous = map.get(key)
+  if (previous?.version === version) return previous.job
+  if (!previous && map.size >= 12) map.delete(map.keys().next().value!)
+  const job = matchingIds(source.db, filter).then(async (ids) => {
+    if (order === 'lama') return ids.reverse()
+    const available = new Set(ids)
+    const before = await previous?.job
+    if (before?.length) {
+      // Pertahankan posisi pembaca. Jelajah langsung menampilkan tambahan, Beranda menunggu tombol.
+      const kept = before.filter((id) => available.delete(id))
+      return filter.mode === 'feed' ? [...kept, ...available] : [...available, ...kept]
+    }
+    const first = Array.isArray(lead) ? lead.filter((id) => available.delete(id)) : []
+    return [...first, ...shuffle([...available])]
+  })
+  job.catch(() => {
+    if (map.get(key)?.job === job) map.delete(key)
+  })
+  map.set(key, { version, job })
   return job
 }
 async function mixed(source: Source, filter: Filter, mix: Mix, version: number, count: number) {

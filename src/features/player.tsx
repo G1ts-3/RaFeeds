@@ -39,6 +39,7 @@ import {
 import { useCore, useLive, useMark, usePost, useSession, useBack, useRows, useRemember } from '../app/session'
 import { Avatar, Empty, Header, Dialog } from '../ui/common'
 import { Picture, useMedia, MediaError } from '../ui/media'
+import { playbackError } from '../media/stream'
 import { Actions, Author, inReel, storyLimit, type Reel } from './feed'
 import { Lightbox } from './lightbox'
 import { nextQueue, prepare, shuffle } from './queue'
@@ -132,7 +133,7 @@ function Live({ p, from }: { p: Post; from?: number }) {
               if (offset && el.duration > offset) el.currentTime = offset
               void el.play().catch(() => {})
             }}
-            onError={() => setFailed('Format ini belum bisa diputar di perangkatmu.')}
+            onError={(e) => setFailed(playbackError(e.currentTarget))}
           />
         ) : (
           <>
@@ -452,13 +453,7 @@ function Slide({
                   if (!reduced) next()
                   else pause(true)
                 }}
-                onError={(e) =>
-                  fail(
-                    e.currentTarget.error?.code === 2
-                      ? 'Sambungan media terputus.'
-                      : 'Format ini belum bisa diputar di perangkatmu.',
-                  )
-                }
+                onError={(e) => fail(playbackError(e.currentTarget))}
               />
             )}
             <button

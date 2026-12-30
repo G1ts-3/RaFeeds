@@ -56,6 +56,29 @@ Bila disetujui, pakai alur otorisasi server resmi dengan secret di server, sesi 
 - MIUI tidak selalu menampilkan tombol Batal di notifikasi, jadi tombol yang sama ada di dialog Unduh.
 - File yang diunduh bisa dibaca aplikasi lain yang punya izin Galeri dan tidak ikut terhapus saat akun dikeluarkan.
 
+## Perbaikan lokal setelah v0.13.0
+
+### Pilihan unduhan album
+
+- Ketuk **Unduh** di Beranda, detail, pemutar, layar penuh atau pratinjau tekan lama. Untuk album, dialog ringkas melayang di tengah layar dengan pilihan **Slide ini**, **Semua slide** dan **Batal**. Postingan tunggal di bawah 100 MB tetap langsung diunduh jika antrean kosong.
+- Slide yang sedang dilihat terpilih saat dialog terbuka. Dari grid Beranda, gunakan posisi terakhir yang tersimpan atau slide pertama. Ketuk nomor slide di bawah judul untuk menampilkan deretan gambar kecil. Saat salah satu dipilih, deretan itu tertutup dan posisi di postingan tetap. Nomor, jenis dan ukuran ditampilkan jika diketahui.
+- Pilihan mengikuti ID file saat sinkronisasi mengubah urutan slide. Bila file pilihan hilang, minta pengguna memilih ulang. Semua slide mengambil daftar media yang tersedia saat dikonfirmasi, dalam urutan album. Android menerima satu permintaan antrean per ID. Browser memulai unduhan terpisah dan dapat meminta izin mengunduh beberapa file.
+- **Batal**, ketukan di luar dialog, **Kembali** atau Escape menutup pilihan tanpa memulai unduhan. Untuk menghentikan antrean yang sedang berjalan, gunakan **Hentikan unduhan**. Dialog memiliki entri riwayat sendiri di atas pratinjau atau layar penuh. Jalankan pilihan setelah entri ditutup agar pembukaan tautan unduh di WebKit tidak membatalkan navigasi kembali.
+
+### Transfer dan pemutaran
+
+- **Pemutaran TS dan FLV.** Pemutar mengukur kemajuan setiap respons dari posisi byte permintaan itu. Bila tidak ada data, pemutar mencoba lagi paling banyak tiga kali dengan jeda bertahap. Pesan “Sambungan media terputus.” berlaku untuk sumber yang gagal, termasuk saat WebView belum menerima metadata. Pemutar menunggu peristiwa `seeking` sebelum melewati celah pada posisi baru agar data lama tidak membatalkan lompatan mundur.
+- **Unduhan Android.** `SaveTransfer` memeriksa status 206, posisi awal, akhir dan ukuran total pada `Content-Range`. Jika koneksi terputus, unduhan berlanjut dari byte pertama yang belum ditulis. Kegagalan menulis menghentikan transfer. Setelah selesai, ukuran dan MD5 (bila tersedia) harus cocok. Pada Android 10 ke atas, MediaStore baru menampilkan file setelah aliran keluaran berhasil ditutup.
+- **Benturan nama di Android 8–9.** File dengan nama dan ukuran sama tetap dianggap sudah ada. Jika ukuran berbeda, aplikasi mencoba akhiran ` (1)`, ` (2)` dan seterusnya sebelum ekstensi. Pembuatan eksklusif dengan `CREATE_NEW` mencegah penimpaan jika aplikasi lain lebih dulu memakai nama itu. Bila unduhan gagal atau dibatalkan, hanya file yang berhasil dibuat oleh unduhan tersebut yang dibersihkan.
+
+Untuk menguji tanpa akun Google atau HP, jalankan dari akar repo dengan JDK 17 atau lebih baru.
+
+```sh
+javac -encoding UTF-8 --release 17 -d .tmp/verify-013/jvm android-app/app/src/main/java/id/rafeeds/SaveTransfer.java tests/android/SaveTransferTest.java
+java -cp .tmp/verify-013/jvm id.rafeeds.SaveTransferTest
+npm test -- tests/unit/remux.test.ts
+```
+
 ## Anggaran awal yang harus diukur
 
 | Ukuran | Target | Cara periksa |

@@ -15,5 +15,7 @@ describe('unduhan', () => {
   it('ukuran', () => {
     expect(bytes(3.7 * 2 ** 30)).toBe('3,7 GB')
     expect(bytes(5 * 2 ** 20)).toBe('5 MB')
+    expect(bytes(128 * 1024)).toBe('128 KB')
+    expect(bytes(480)).toBe('480 B')
   })
 })

@@ -4,9 +4,11 @@ import { EyeOff, X } from 'lucide-react'
 import { audio, resume, video, type Asset, type Post } from '../domain/model'
 import { useCore } from '../app/session'
 import { MediaError, Picture, useMedia } from '../ui/media'
+import { playbackError } from '../media/stream'
 import { playPause, Unclean, useJump } from '../ui/jump'
 import { useOverlay } from '../ui/overlay'
 import { Actions, Author } from './feed'
+import { SaveButton } from './save'
 function Clip({
   p,
   a,
@@ -24,7 +26,7 @@ function Clip({
     ref = useRef<HTMLVideoElement>(null),
     jump = useJump(ref),
     { src, error } = useMedia(a, active),
-    [failed, fail] = useState(false),
+    [failed, fail] = useState(''),
     [ready, show] = useState(false)
   const [at] = useState(() => from ?? (a === p.assets[0] ? resume(p, marks.value[p.id]) : 0))
   useEffect(() => {
@@ -47,8 +49,7 @@ function Clip({
       el.removeEventListener('pause', save)
     }
   }, [src, a, p, mark])
-  if (error || failed)
-    return <MediaError a={a} error={error || 'Format ini belum bisa diputar di perangkatmu.'} />
+  if (error || failed) return <MediaError a={a} error={error || failed} />
   return (
     <>
       <Picture post={p} index={p.assets.indexOf(a)} tile eager />
@@ -65,7 +66,7 @@ function Clip({
             if (at && at < e.currentTarget.duration) e.currentTarget.currentTime = at
           }}
           onLoadedData={() => show(true)}
-          onError={() => fail(true)}
+          onError={(e) => fail(playbackError(e.currentTarget))}
         />
       )}
       {jump.mark}
@@ -245,9 +246,12 @@ export function Lightbox({
           </span>
         )}
         {video(p.assets[at]) && (
-          <button className="icon" aria-label="Tampilan bersih" onClick={() => setClean(true)}>
-            <EyeOff />
-          </button>
+          <div className="flex">
+            {p.assets.length > 1 && <SaveButton p={p} a={p.assets[at]} />}
+            <button className="icon" aria-label="Tampilan bersih" onClick={() => setClean(true)}>
+              <EyeOff />
+            </button>
+          </div>
         )}
       </div>
       {clean && <Unclean close={() => setClean(false)} />}

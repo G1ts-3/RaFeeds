@@ -9,7 +9,7 @@ import {
   type NodeRow,
   type RouteMap,
 } from '../domain/importer'
-import { allNodes, closeDB, database, replacePosts, type Source } from './db'
+import { closeDB, database, replacePosts, type Source } from './db'
 import { ApiError, scan, type Reader } from '../sync/scan'
 import { boundedBytes, byteCount, maxMedia, sniff, validateRange } from '../media/limits'
 import { remuxed, wrapped } from '../media/stream'
@@ -171,17 +171,10 @@ export async function drive(
   const urls = new Set<string>()
   let budget = 0,
     active = new Map<string, NodeRow>(),
+    activeCursor: string | undefined,
     revision = 0,
     located = false,
     pending = false
-  /** Catatan file dibaca saat sinkronisasi pertama, setelah halaman sempat tampil. */
-  async function warm() {
-    if (!pending) return
-    const rows = (await allNodes(db)) as NodeRow[]
-    if (!pending) return
-    pending = false
-    active = new Map(rows.map((n) => [n.id, n]))
-  }
   async function authorize(id: string, version?: string) {
     signal.throwIfAborted()
     const row = active.get(id)
@@ -224,7 +217,6 @@ export async function drive(
     }
   }
   async function sync(progress: (n: number) => void, rebuild = false) {
-    await warm()
     // Catatan perubahan Drive tidak menyebut file lama yang baru boleh dibaca, jadi semuanya dibaca ulang.
     const wide = src.wide,
       shifted = wide !== undefined && wide !== !!(await db.get('sync', 'wide'))
@@ -235,30 +227,43 @@ export async function drive(
     const stale = (await db.get('sync', 'media')) !== mediaVersion
     // File yang dulu dilewati karena tipenya tidak tercatat, jadi foldernya dibaca ulang sekali.
     if (stale && (await db.get('sync', 'complete'))) rebuild = true
+    const before = revision
     await locate()
     const current = revision
     if (!src.roots.length) return { added: 0, missing: true }
-    const result = await scan(db, api, src.roots, signal, progress, rebuild)
+    const result = await scan(db, api, src.roots, signal, progress, rebuild, {
+      cursor: activeCursor,
+      rows: active,
+    })
+    signal.throwIfAborted()
+    if (current !== revision) throw Error('Pilihan sumber berubah.')
     if (shifted) await db.put('sync', wide, 'wide')
     if (stale) await db.put('sync', mediaVersion, 'media')
     // Folder yang hilang atau dibuat ulang dicari lagi pada sinkronisasi berikutnya.
     if (result.limited) located = false
-    if (result.unchanged && active.size && (await db.get('sync', 'built')) === indexVersion)
-      return { added: 0, review: src.review.length }
-    signal.throwIfAborted()
-    if (current !== revision) throw Error('Pilihan sumber berubah.')
+    if (result.unchanged && (await db.get('sync', 'built')) === indexVersion) {
+      // Hanya pemulihan awal atau perubahan indeks dari sesi lain yang memerlukan salinan baru.
+      if (!result.reused) active = new Map(result.nodes.map((n) => [n.id, n]))
+      const changed = !pending && !result.reused
+      pending = false
+      activeCursor = result.cursor
+      return { added: 0, review: src.review.length, changed }
+    }
+    // Bila penyusunan terputus, baca ulang indeks yang sudah ditulis scan pada percobaan berikutnya.
+    activeCursor = undefined
     const routes = new Map((await db.get('sync', 'routes')) as RouteMap | undefined)
     const { posts, aliases, review } = await assembleSoftly(result.nodes, routes)
-    const old = new Set(await db.getAllKeys('posts'))
+    signal.throwIfAborted()
+    if (current !== revision) throw Error('Pilihan sumber berubah.')
     await db.put('sync', routes, 'routes')
-    await replacePosts(db, posts, aliases)
+    const changes = await replacePosts(db, posts, aliases)
     await db.put('sync', indexVersion, 'built')
     active = new Map(result.nodes.map((n) => [n.id, n]))
+    activeCursor = result.cursor
+    pending = false
     src.review = review.map((id) => active.get(id)?.name ?? 'Berkas tak dikenal')
     await db.put('sync', src.review, 'review')
-    const added = posts.filter((p) => !old.has(p.id)).length
-    for (const p of posts) old.delete(p.id)
-    return { added, review: review.length, limited: result.limited || !!old.size || !posts.length }
+    return { ...changes, replaced: before !== current, review: review.length, limited: result.limited }
   }
   const src: Drive = {
     db,
@@ -298,6 +303,7 @@ export async function drive(
       revision++
       pending = false
       active.clear()
+      activeCursor = undefined
       src.review = []
       src.roots = [...new Set(ids.map(checked))]
       for (const url of urls) URL.revokeObjectURL(url)

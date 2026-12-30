@@ -61,13 +61,14 @@ export async function scan(
   signal: AbortSignal,
   progress: (n: number) => void,
   rebuild = false,
+  snapshot?: { cursor?: string; rows: ReadonlyMap<string, NodeRow> },
 ) {
   const fingerprint = JSON.stringify([...new Set(roots)].sort())
   const saved = (await db.get('sync', 'complete')) as
     { fingerprint: string; cursor: string; limited: boolean } | undefined
   const resume = (await db.get('sync', 'pending')) as Checkpoint | undefined
   const selected = new Set(roots)
-  async function delta(cursor: string, rows: Map<string, NodeRow>) {
+  async function delta(cursor: string, rows: ReadonlyMap<string, NodeRow>) {
     let dirty = false,
       structural = false
     const patch = new Map<string, FileRow | null>()
@@ -137,7 +138,7 @@ export async function scan(
     }
     return true
   }
-  async function apply(patch: Map<string, FileRow | null>, rows: Map<string, NodeRow>, complete: object) {
+  async function apply(patch: Map<string, FileRow | null>, rows: Map<string, NodeRow>, cursor: string) {
     if (!(await merge(patch, rows))) return
     signal.throwIfAborted()
     const tx = db.transaction(['sync', 'nodes'], 'readwrite')
@@ -146,22 +147,36 @@ export async function scan(
       if (node) void tx.objectStore('nodes').put(node, id)
       else void tx.objectStore('nodes').delete(id)
     }
-    void tx.objectStore('sync').put(complete, 'complete')
+    void tx.objectStore('sync').put({ fingerprint, cursor, limited: false }, 'complete')
     void tx.objectStore('sync').delete('built')
     await tx.done
-    return { nodes: [...rows.values()], limited: false, unchanged: false }
+    return { nodes: [...rows.values()], cursor, limited: false, unchanged: false as const }
   }
   if (!rebuild && !resume && saved?.fingerprint === fingerprint && !saved.limited) {
-    const current = new Map(((await allNodes(db)) as NodeRow[]).map((n) => [n.id, n]))
+    // Pakai indeks sesi ini hanya bila sesuai dengan checkpoint yang tersimpan.
+    const current =
+      snapshot?.cursor && snapshot.cursor === saved.cursor
+        ? snapshot.rows
+        : new Map(((await allNodes(db)) as NodeRow[]).map((n) => [n.id, n]))
     try {
       const change = await delta(saved.cursor, current)
       if (!change.dirty) {
         signal.throwIfAborted()
-        await db.put('sync', { ...saved, cursor: change.cursor }, 'complete')
-        return { nodes: [...current.values()], limited: false, unchanged: true }
+        if (change.cursor !== saved.cursor)
+          await db.put('sync', { ...saved, cursor: change.cursor }, 'complete')
+        return {
+          get nodes() {
+            return [...current.values()]
+          },
+          cursor: change.cursor,
+          limited: false,
+          unchanged: true as const,
+          reused: current === snapshot?.rows,
+        }
       }
       if (!change.structural && current.size) {
-        const done = await apply(change.patch, current, { ...saved, cursor: change.cursor })
+        // Perubahan yang gagal tidak boleh mengubah izin atau file yang dipakai pemutar.
+        const done = await apply(change.patch, new Map(current), change.cursor)
         if (done) return done
       }
     } catch (e) {
@@ -272,7 +287,12 @@ export async function scan(
     void sync.delete('built')
     void sync.delete(IDBKeyRange.bound(prefix, prefix + '\uffff'))
     await tx.done
-    return { nodes: [...rows.values()], limited: state.limited, unchanged: false }
+    return {
+      nodes: [...rows.values()],
+      cursor: change.cursor,
+      limited: state.limited,
+      unchanged: false as const,
+    }
   }
   throw Error('Arsip sedang berubah. Coba sinkronkan lagi.')
 }

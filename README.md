@@ -7,7 +7,7 @@
 <a href="https://github.com/G1ts-3/RaFeeds/releases/latest"><img src="assets/download.gif" alt="Unduh RaFeeds" width="420"></a>
 
 ![Android](https://img.shields.io/badge/ANDROID-8.0%2B-75E2BF?style=flat-square&labelColor=101315)
-![Versi](https://img.shields.io/badge/VERSI-0.13.0-FFC85A?style=flat-square&labelColor=101315)
+![Versi](https://img.shields.io/badge/VERSI-0.13.1-FFC85A?style=flat-square&labelColor=101315)
 ![React](https://img.shields.io/badge/REACT-19%20%2F%20TYPESCRIPT-7CC4FF?style=flat-square&labelColor=101315)
 ![Drive](https://img.shields.io/badge/GOOGLE%20DRIVE-HANYA%20DIBACA-FF9CC8?style=flat-square&labelColor=101315)
 
@@ -77,7 +77,7 @@ Belum punya arsip? Pilih **Coba demo** untuk melihat aplikasinya tanpa akun Goog
 
 **📥 Simpan ke HP**
 - Tombol **Unduh** di samping Simpan menyimpan file aslinya ke Galeri, album **RaFeeds**. Audio masuk ke folder Musik.
-- Dari album, pilih satu media yang sedang dilihat atau semuanya sekaligus.
+- Untuk album, pilih **Slide ini** atau **Semua slide** di dialog unduhan. Ketuk nomor slide di bawah judul untuk memilih file lain.
 - Unduhan besar tetap berjalan saat aplikasi ditinggal. Ketuk **Unduh** lagi untuk melihat kemajuannya atau membatalkan.
 
 **👆 Tahan untuk pratinjau**
@@ -90,7 +90,7 @@ Belum punya arsip? Pilih **Coba demo** untuk melihat aplikasinya tanpa akun Goog
 - Foto profil bisa diganti sendiri dari galeri, dan beberapa akun milik orang yang sama bisa digabung.
 
 **⚡ Ringan**
-- Arsip terakhir langsung tampil saat aplikasi dibuka. Perubahan di Drive diperiksa di latar.
+- Arsip terakhir langsung tampil saat aplikasi dibuka. Selama aplikasi terlihat dan online, RaFeeds memeriksa perubahan Drive setiap 15 detik atau setiap 60 detik dalam mode Hemat data.
 - Geser kiri dan kanan untuk pindah menu. Halaman lama dan baru bergeser bersamaan.
 - Gulir ke bawah: header menghilang dan bilah menu menutup ke kiri menjadi satu ikon. Gulir ke atas atau ketuk ikonnya untuk membukanya lagi.
 - Buka postingan dari Jelajah, Koleksi, atau profil kreator untuk menggulir semuanya seperti TikTok. Video berputar sendiri, album digeser ke samping, dan layar bisa dibuat mendatar atau tegak.

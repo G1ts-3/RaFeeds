@@ -1,4 +1,5 @@
-import { test, expect, type Page } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
+import { test, expect, type Download, type Page } from '@playwright/test'
 async function videoSupport(p: Page) {
   return p.evaluate(async () => {
     const v = document.createElement('video')
@@ -310,16 +311,23 @@ test('F10 · tahan postingan di Jelajah dan profil membuka pratinjau', async ({ 
   await p.locator('main[data-at=on] [data-tile=A]').click()
   await expect(p).toHaveURL(/lihat\/A$/)
 })
-test('F18 · unduh satu media, isi album dan video', async ({ page: p }) => {
+test('F18 · unduh satu media, isi album dan video', async ({ page: p, browserName }) => {
   await p.setViewportSize({ width: 360, height: 640 })
   await demo(p)
+  const playable = browserName !== 'webkit' || (await videoSupport(p))
+  const original = async (download: Download, pattern: RegExp) => {
+    const name = download.suggestedFilename()
+    expect(name).toMatch(pattern)
+    const source = await readFile('public/demo/' + name)
+    expect((await readFile(await download.path())).equals(source)).toBe(true)
+  }
   const roomy = async (area: string) => {
     const list = await p
       .locator(area)
       .last()
       .locator('.icon')
       .evaluateAll((all) => all.map((e) => e.getBoundingClientRect().toJSON() as DOMRect))
-    expect(list.length).toBeGreaterThan(3)
+    expect(list).toHaveLength(playable ? 4 : 3)
     list.forEach((r, i) => {
       expect(r.width).toBeGreaterThanOrEqual(44)
       expect(r.left).toBeGreaterThanOrEqual(0)
@@ -331,31 +339,106 @@ test('F18 · unduh satu media, isi album dan video', async ({ page: p }) => {
     })
   }
   const album = p.locator('[data-post=A]')
-  // Grid empat foto: hanya seluruh album yang bisa diunduh dari sini.
+  // Dari grid, pilih satu slide tanpa harus membuka layar penuh.
   await album.getByRole('button', { name: 'Unduh' }).click()
   const sheet = p.getByRole('dialog', { name: 'Unduh ke perangkat' })
-  await expect(sheet.getByRole('button', { name: /Semua 4 media/ })).toBeVisible()
-  await expect(sheet.getByRole('button', { name: /Yang sedang dilihat/ })).toHaveCount(0)
+  const one = sheet.getByRole('button', { name: 'Slide ini' })
+  const picker = sheet.getByRole('button', { name: /Slide \d+ dari 4/ })
+  await expect(sheet.getByRole('button', { name: 'Semua slide' })).toBeVisible()
+  await expect(sheet.locator('img')).toHaveCount(0)
+  await expect(picker).toHaveAttribute('aria-expanded', 'false')
+  const bounds = (await sheet.boundingBox())!
+  expect(Math.abs(bounds.y + bounds.height / 2 - 320)).toBeLessThan(2)
+  expect(bounds.x).toBeGreaterThan(16)
+  await picker.click()
+  await sheet.getByRole('button', { name: 'Pilih slide 4' }).click()
+  await expect(picker).toContainText('Slide 4 dari 4')
+  await expect(picker).toHaveAttribute('aria-expanded', 'false')
   await p.screenshot({ path: '.tmp/unduh-album.png' })
-  await sheet.getByRole('button', { name: 'Tutup' }).click()
+  let file = p.waitForEvent('download')
+  await one.click()
+  await original(await file, /^demo_ig_4\.webp$/)
+  await expect(sheet).toHaveCount(0)
   await album.getByRole('button', { name: 'Perbesar foto 3 dari 4' }).click()
   const viewer = p.getByRole('dialog', { name: 'Media layar penuh' })
   await expect(viewer).toContainText('3/4')
   await p.waitForTimeout(500)
   await p.screenshot({ path: '.tmp/unduh-foto.png' })
   await viewer.getByRole('button', { name: 'Unduh' }).click()
-  let file = p.waitForEvent('download')
-  await sheet.getByRole('button', { name: /Yang sedang dilihat/ }).click()
-  expect((await file).suggestedFilename()).toMatch(/^demo_.*_3\.webp$/)
+  await expect(picker).toContainText('Slide 3 dari 4')
+  await p.goBack()
+  await expect(sheet).toHaveCount(0)
+  await expect(viewer).toContainText('3/4')
+  await viewer.getByRole('button', { name: 'Unduh' }).click()
+  file = p.waitForEvent('download')
+  await one.click()
+  await original(await file, /^demo_ig_3\.webp$/)
   await expect(p.getByText('Unduhan dimulai.')).toBeVisible()
   await expect(viewer).toContainText('3/4')
   await p.goBack()
   await tab(p, 'Video')
   await expect(p.locator('.panel.on .copy b')).toBeVisible()
+  // Saat WebKit menolak MP4, hanya tombol suara yang hilang. Unduhan tetap harus utuh.
+  if (!playable) await expect(p.getByText('Format ini belum bisa diputar di perangkatmu.')).toBeVisible()
+  else
+    await expect(
+      p.locator('.panel.on .sideActions').getByRole('button', { name: /suara|Bisukan/ }),
+    ).toBeVisible()
   await p.waitForTimeout(500)
   await roomy('.panel.on .sideActions')
   await p.screenshot({ path: '.tmp/unduh-video.png' })
   file = p.waitForEvent('download')
   await p.locator('.panel.on').getByRole('button', { name: 'Unduh' }).click()
-  expect((await file).suggestedFilename()).toMatch(/\.mp4$/)
+  await original(await file, /^demo_\w+\.mp4$/)
+})
+
+test('F18 · pratinjau album menunggu pilihan dan mengunduh setiap file tepat sekali', async ({ page: p }) => {
+  await demo(p)
+  await tab(p, 'Jelajah')
+  const tile = p.locator('main[data-at=on] [data-tile=A]')
+  const peek = p.getByRole('dialog', { name: 'Pratinjau postingan' })
+  const sheet = p.getByRole('dialog', { name: 'Unduh ke perangkat' })
+  const downloads: Download[] = []
+  p.on('download', (d) => downloads.push(d))
+  await tile.hover()
+  await p.mouse.down()
+  await expect(peek).toBeVisible()
+  await p.mouse.up()
+  await peek.locator('.slides').evaluate((el) => {
+    el.scrollLeft = el.clientWidth
+  })
+  await expect(peek).toContainText('2/4')
+  const trigger = peek.getByRole('button', { name: 'Unduh' })
+  await trigger.click()
+  await expect(sheet.getByRole('button', { name: /Slide 2 dari 4/ })).toBeVisible()
+  await sheet.getByRole('button', { name: 'Batal', exact: true }).click()
+  await expect(sheet).toHaveCount(0)
+  await expect(peek).toContainText('2/4')
+  await trigger.click()
+  await expect(sheet).toBeVisible()
+  await p.keyboard.press('Escape')
+  await expect(sheet).toHaveCount(0)
+  await expect(peek).toContainText('2/4')
+  expect(downloads).toHaveLength(0)
+  await trigger.click()
+  await sheet.getByRole('button', { name: 'Slide ini' }).click()
+  await expect.poll(() => downloads.map((d) => d.suggestedFilename())).toEqual(['demo_ig_2.webp'])
+  await trigger.click()
+  await sheet.getByRole('button', { name: 'Semua slide' }).click()
+  await expect(sheet).toHaveCount(0)
+  await expect
+    .poll(() =>
+      downloads
+        .slice(1)
+        .map((d) => d.suggestedFilename())
+        .sort(),
+    )
+    .toEqual([1, 2, 3, 4].map((n) => 'demo_ig_' + n + '.webp'))
+  for (const download of downloads) {
+    const original = await readFile('public/demo/' + download.suggestedFilename())
+    expect((await readFile(await download.path())).equals(original)).toBe(true)
+  }
+  await p.goBack()
+  await expect(peek).toHaveCount(0)
+  await expect(p).toHaveURL(/jelajah$/)
 })

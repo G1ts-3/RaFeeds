@@ -70,7 +70,7 @@ export type Reel = {
 }
 export const inReel = (p: Post) => p.kind !== 'story'
 export const target = (p: Post, reel?: Reel) => (reel && inReel(p) ? '/lihat/' + p.id : opens(p))
-export function Actions({ p, a, children }: { p: Post; a?: Asset; children?: React.ReactNode }) {
+export function Actions({ p, a, children }: { p: Post; a: Asset; children?: React.ReactNode }) {
   const { mark, notify } = useCore(),
     m = useMark(p.id)
   return (
@@ -253,7 +253,7 @@ export const Card = memo(function Card({
   )
   const caption = <Caption p={p} full={detail} />
   const actions = (
-    <Actions p={p} a={detail ? a : undefined}>
+    <Actions p={p} a={p.assets[i]}>
       {detail && len > 1 && (
         <div className="dots">
           {p.assets.map((item, n) => (

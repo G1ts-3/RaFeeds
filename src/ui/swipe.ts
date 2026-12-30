@@ -5,9 +5,8 @@ import { androidApp } from '../data/android'
 export const tabs = ['/', '/jelajah', '/video', '/koleksi']
 const ease = 'cubic-bezier(0.22, 1, 0.36, 1)'
 export const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches
-const narrow = matchMedia('(max-width: 599px)')
 /** Di layar lebar menu berada di samping, jadi halaman langsung diganti tanpa geseran. */
-export const slides = () => narrow.matches && !reduced()
+export const slides = () => matchMedia('(max-width: 599px)').matches && !reduced()
 /** Lebar layar HP bisa pecahan (392,7 px). Dibulatkan ke atas supaya halaman sebelah tidak mengintip di tepi. */
 const span = () => Math.ceil(document.documentElement.getBoundingClientRect().width)
 /** Jarak tambahan untuk halaman yang hanya menunggu di samping. */

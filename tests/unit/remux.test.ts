@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   flvDemuxer,
   fragment,
@@ -12,7 +12,7 @@ import {
   type Setup,
   type Track,
 } from '../../src/media/remux'
-import { Clock, locate, plausible, wrapped, type Point } from '../../src/media/stream'
+import { Clock, locate, playbackError, plausible, remuxed, wrapped, type Point } from '../../src/media/stream'
 
 const load = (name: string) => new Uint8Array(readFileSync('tests/fixtures/' + name + '.bin'))
 function parse(make: (out: Parameters<typeof tsDemuxer>[0]) => Demuxer, bytes: Uint8Array, step = 4099) {
@@ -26,6 +26,82 @@ function parse(make: (out: Parameters<typeof tsDemuxer>[0]) => Demuxer, bytes: U
   demux.flush()
   return { frames, setups, demux }
 }
+describe('pemutar siaran', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  })
+  function simulate() {
+    vi.useFakeTimers()
+    const media = Object.assign(new EventTarget(), { readyState: 'open', endOfStream: vi.fn() })
+    const video = Object.assign(new EventTarget(), {
+      src: 'blob:uji',
+      error: null,
+      currentTime: 0,
+      seeking: false,
+      buffered: { length: 0, start: () => 24, end: () => 40 },
+    })
+    vi.stubGlobal(
+      'MediaSource',
+      class {
+        constructor() {
+          return media
+        }
+      },
+    )
+    vi.stubGlobal('document', { querySelectorAll: () => [video] })
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue(video.src)
+    return { video, media }
+  }
+  it('V02 · lompatan mundur tidak diambil alih timer sebelum event seeking', async () => {
+    const { video, media } = simulate()
+    vi.stubGlobal('fetch', () => new Promise(() => {}))
+    const lease = remuxed(String, 1_000_000)
+    try {
+      media.dispatchEvent(new Event('sourceopen'))
+      video.buffered.length = 1
+      video.currentTime = 18
+      video.seeking = true
+      await vi.advanceTimersByTimeAsync(400)
+      expect(video.currentTime).toBe(18)
+      // Setelah lompatan selesai, celah kecil di depan tetap dilewati.
+      video.seeking = false
+      video.currentTime = 23.8
+      await vi.advanceTimersByTimeAsync(400)
+      expect(video.currentTime).toBeCloseTo(24.05)
+    } finally {
+      lease.dispose()
+    }
+  })
+  it('V03 · respons kosong setelah potongan pertama berhenti setelah tiga kali coba ulang', async () => {
+    const { video, media } = simulate()
+    const bytes = load('siaran-ts')
+    const requests: number[] = []
+    vi.stubGlobal('fetch', async (url: string) => {
+      const start = Number(url)
+      if (start === 0) return new Response(bytes.slice(0, 40000))
+      if (start === 40000) {
+        requests.push(start)
+        // Batasi juga simulasi bila pemutar mengalami regresi dan terus meminta data.
+        return new Response('', { status: requests.length > 5 ? 503 : 200 })
+      }
+      return new Response(bytes.slice(start))
+    })
+    const lease = remuxed(String, bytes.length)
+    try {
+      media.dispatchEvent(new Event('sourceopen'))
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(requests).toHaveLength(4)
+      expect(media.endOfStream).toHaveBeenCalledExactlyOnceWith('network')
+      expect(playbackError(video)).toBe('Sambungan media terputus.')
+      video.src = 'blob:lain'
+      expect(playbackError(video)).toContain('Format')
+    } finally {
+      lease.dispose()
+    }
+  })
+})
 describe('format siaran', () => {
   it.each([
     ['siaran-ts', tsDemuxer],

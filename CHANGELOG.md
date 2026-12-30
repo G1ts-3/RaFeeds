@@ -1,5 +1,16 @@
 # Catatan perubahan
 
+## v0.13.1
+
+### Diubah
+- Saat mengunduh album, pilih **Slide ini** atau **Semua slide** di dialog yang melayang di tengah layar. Ketuk nomor slide untuk memilih foto atau video lain. Pilihan ini juga muncul saat kamu menahan postingan untuk melihat pratinjau.
+- Saat RaFeeds terbuka dan online, perubahan Drive diperiksa setiap 15 detik atau 60 detik dalam mode Hemat data. RaFeeds juga memeriksa kembali saat aplikasi dibuka lagi atau koneksi pulih.
+
+### Diperbaiki
+- Unggahan baru muncul di Jelajah tanpa memuat ulang. Tombol **postingan baru** di Beranda menghitung unggahan yang masuk berturut-turut dan menampilkan postingan yang tepat, termasuk file bertanggal lama.
+- Sinkronisasi file lain tidak lagi memulai ulang video yang sedang ditonton. Lompatan waktu pada rekaman TS dan FLV lebih stabil saat jaringan terganggu.
+- Unduhan yang terputus dapat dilanjutkan dari bagian terakhir yang berhasil ditulis. Di Android 8 dan 9, file dengan nama sama tetapi ukuran berbeda mendapat nomor agar file lama tetap aman.
+
 ## v0.13.0
 
 ### Ditambahkan

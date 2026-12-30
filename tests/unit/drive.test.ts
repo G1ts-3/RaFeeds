@@ -209,12 +209,27 @@ it('D04 · satu file baru atau terhapus tidak memindai ulang arsip, susunan yang
       { fileId: 'c', file: file('c', 'laut') },
       { fileId: 'a', removed: true },
     ]
-    expect((await s.sync(() => {})).added).toBe(1)
+    const update = await s.sync(() => {})
+    expect(update).toMatchObject({ added: 1, changed: true, limited: false })
+    expect(update.addedFeed).toEqual([(await page(s.db, { q: 'laut' })).items[0].id])
+    expect(update.removed).toHaveLength(1)
     expect(await names()).toEqual(['laut', 'senja'])
     expect((await page(s.db)).items.some((p) => p.id === kept)).toBe(true)
     expect((await page(s.db, { q: 'kota' })).items).toEqual([])
     expect(await s.db.count('search')).toBe(2)
     expect(lists).toBe(1)
+    changes = []
+    const reads = vi.spyOn(IDBObjectStore.prototype, 'getAll')
+    try {
+      expect((await s.sync(() => {})).changed).toBe(false)
+      expect(reads).not.toHaveBeenCalled()
+    } finally {
+      reads.mockRestore()
+    }
+    // Perubahan di luar sumber tidak boleh muncul di indeks yang dipakai bersama pemutar.
+    changes = [{ fileId: 'lain', file: { ...file('lain', 'luar'), parents: ['luar'] } }]
+    expect((await s.sync(() => {})).changed).toBe(false)
+    expect(await s.db.get('nodes', 'lain')).toBeUndefined()
     changes = []
     // Izin yang diperluas membaca ulang folder sekali, karena file lama yang baru terbuka tidak tercatat berubah.
     manual = [file('m', 'manual')]

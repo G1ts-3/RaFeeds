@@ -34,7 +34,17 @@ export interface Schema extends DBSchema {
   nodes: { key: string; value: unknown }
 }
 export type DB = IDBPDatabase<Schema>
-export type SyncResult = { added: number; limited?: boolean; review?: number; missing?: boolean }
+export type SyncResult = {
+  added: number
+  /** ID lokal postingan baru di linimasa, tanpa Story. */
+  addedFeed?: string[]
+  removed?: string[]
+  changed?: boolean
+  replaced?: boolean
+  limited?: boolean
+  review?: number
+  missing?: boolean
+}
 export interface Source {
   scope: Scope
   db: DB
@@ -150,6 +160,10 @@ export async function replacePosts(db: DB, posts: Post[], aliases: Record<string
   const p = tx.objectStore('posts'),
     c = tx.objectStore('channels')
   const search = tx.objectStore('search')
+  const removed: string[] = [],
+    addedFeed: string[] = []
+  let added = 0,
+    changed = false
   void tx.objectStore('sync').delete('built')
   if (posts.length) {
     // Hanya baris yang berbeda yang ditulis. Arsip besar tidak ditulis ulang untuk satu unggahan baru.
@@ -167,6 +181,8 @@ export async function replacePosts(db: DB, posts: Post[], aliases: Record<string
         const row = fresh.get(prev.id)
         fresh.delete(prev.id)
         if (row && JSON.stringify(prev) === JSON.stringify({ ...row, rank: -Date.parse(row.saved) })) continue
+        changed = true
+        if (!row || (prev.kind !== 'story' && row.kind === 'story')) removed.push(prev.id)
         void search.delete([prev.rank!, prev.id])
         if (row) write(row)
         else void p.delete(prev.id)
@@ -174,9 +190,16 @@ export async function replacePosts(db: DB, posts: Post[], aliases: Record<string
       if (rows.length < 100) break
       range = IDBKeyRange.lowerBound(rows.at(-1)!.id, true)
     }
-    for (const row of fresh.values()) write(row)
+    added = fresh.size
+    for (const row of fresh.values()) {
+      if (row.kind !== 'story') addedFeed.push(row.id)
+      write(row)
+    }
     void c.clear()
-  } else await Promise.all([p.clear(), c.clear(), search.clear()])
+  } else {
+    for (const id of await p.getAllKeys()) removed.push(id)
+    await Promise.all([p.clear(), c.clear(), search.clear()])
+  }
   for (const row of channelsFor(posts)) void c.put(row)
   for (const [old, id] of Object.entries(aliases)) {
     void tx.objectStore('sync').put(id, 'alias:' + old)
@@ -188,6 +211,7 @@ export async function replacePosts(db: DB, posts: Post[], aliases: Record<string
     void marks.delete(old)
   }
   await tx.done
+  return { added, addedFeed, removed, changed: changed || !!added || !!removed.length }
 }
 /** ID terbaru lebih dulu. Filter sederhana cukup membaca kunci indeks. */
 export async function matchingIds(db: DB, filter: Filter) {

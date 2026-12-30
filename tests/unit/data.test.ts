@@ -82,6 +82,19 @@ describe('Data demo', () => {
     expect(posts.filter((p) => match(p, { q: '12 des', type: 'Foto' }))).toHaveLength(2)
     expect(posts.filter((p) => match(p, { q: 'NARA_KOTA' }))[0].id).toBe('F')
   })
+  it('D04 · slide tambahan dan Story memperbarui indeks tanpa menambah hitungan Beranda', async () => {
+    const db = await database(scope('slide-story'))
+    const [album, , , story] = fixture()
+    try {
+      await replacePosts(db, [{ ...album, assets: album.assets.slice(0, 1) }])
+      expect(await replacePosts(db, [album])).toMatchObject({ changed: true, added: 0, addedFeed: [] })
+      expect(await replacePosts(db, [album, story])).toMatchObject({ changed: true, added: 1, addedFeed: [] })
+      expect((await replacePosts(db, [album, story])).changed).toBe(false)
+      expect(await replacePosts(db, [])).toMatchObject({ changed: true, removed: [album.id, story.id] })
+    } finally {
+      await closeDB(db, true)
+    }
+  })
   it('F07 · ambang melanjutkan dan versi berubah', () => {
     const p = fixture()[6],
       a = p.assets[0]

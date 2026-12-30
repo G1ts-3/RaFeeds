@@ -225,3 +225,87 @@ Foto dan klip privat kecil dibatasi 8 MiB, dengan batas 2 MiB untuk pratinjau. V
 - Unduhan di Redmi: foto, video, MP3, M4A, TS dan video 37 MB tersimpan utuh menurut MD5. File yang sama tidak diunduh ulang. Unduhan 624 MB berjalan di latar, dibatalkan dari dialog, dan sisanya terhapus. Sisa unduhan setelah aplikasi dimatikan terhapus saat dibuka lagi.
 - Otomatis: 45 uji unit, 21 E2E Chromium, pemeriksaan bundel aplikasi dan pemutaran fixture lulus. Langkah: `npx vitest run`, `npm run test:e2e -- --project=chromium`.
 - Belum diuji: Samsung A15 dan Android 13 ke atas (izin notifikasi, batas waktu layanan), Android 8 dan 9 (izin penyimpanan), unduhan yang putus jaringan di tengah, tombol Batal di notifikasi, WebKit.
+
+## Lanjutan 30 Desember 2026 · perbaikan lokal setelah v0.13.0
+
+Rilis [v0.13.0](https://github.com/G1ts-3/RaFeeds/releases/tag/v0.13.0) sudah terbit dari `d6234a8`. Pemeriksaan API GitHub, `Get-FileHash RaFeeds.apk`, `apksigner verify` dan `aapt dump badging` mengonfirmasi paket lokal bertanda tangan `id.rafeeds` versi 0.13.0 (18) dengan SHA-256 yang sama dengan aset rilis, `4d9501f889d5d580862cf1de9cb35685cd5ef7c9114beb4ea8a42f031735fd50`. APK, tag dan rilis tersebut tetap utuh. Perubahan di bawah hanya ada di kode lokal.
+
+- `android-app/app/src/main/java/id/rafeeds/SaveGate.java` dan `SaveTransfer.java` melindungi file lama saat nama bertabrakan di Android 8–9. Kode sebelumnya menimpa file fiktif yang berbeda ukuran dalam simulasi JVM. Sekarang nama diberi nomor dan pembuatan file harus eksklusif. Transfer memeriksa rentang, menyambung dari byte terakhir yang berhasil ditulis dan menghentikan unduhan saat gagal menulis.
+- `src/media/stream.ts`, `src/features/player.tsx` dan `src/features/lightbox.tsx` membatasi percobaan ulang setelah respons kosong berulang dan membedakan gangguan koneksi dari kegagalan format. Timer yang melewati celah rekaman kini menunggu lompatan pengguna diproses. Di Chromium, lompatan FLV 48 → 18 detik sebelumnya kembali ke 47,95 saat timer berjalan sebelum peristiwa `seeking`. Setelah perbaikan posisinya tetap 18 lalu maju.
+- `tests/android/SaveTransferTest.java`, `tests/unit/remux.test.ts` dan `tests/e2e/demo.spec.ts` menguji kasus di atas. F18 membandingkan byte unduhan foto dan video dengan sumber dan memeriksa tombol yang tersedia saat WebKit menolak MP4. [Panduan media](docs/10-MEDIA.md) memuat keputusan teknis dan perintah JVM.
+
+### Hasil lokal dengan data fiktif
+
+- Windows, Node 26.13.1, npm 11.20.0. `npm.cmd run typecheck`, `npm.cmd run lint`, `npm.cmd test` (47/47), pemeriksaan Prettier pada lima file TypeScript yang berubah dan `git diff --check` lulus.
+- `javac --release 17` dengan Android SDK 35 dan kelas debug viewer yang ada berhasil mengompilasi kode unduhan di direktori sementara. Uji JVM mandiri menghasilkan `SaveTransfer OK` untuk sambungan terputus, rentang salah, disk gagal menulis, benturan nama, MD5 salah, duplikat dan pembatalan.
+- Vite dengan Drive dimatikan, `vite build --outDir .tmp/verify-013/final`, lalu preview direktori itu di localhost port 4173 dan `playwright test --project=chromium --project=webkit`. Chromium 21 lulus. WebKit 9 lulus, 12 dilewati (10 memerlukan CDP dan 2 memerlukan pemutaran MP4). Tidak ada kegagalan pada putaran akhir. F18 juga lulus dua kali per browser dengan `--grep F18 --repeat-each=2`.
+- `vite build --mode android --outDir .tmp/verify-013/viewer` dan simulasi lokal Playwright dengan respons Android tiruan. TS, FLV, TS terputus, gabungan TS/FLV dan MP3 dapat diputar dan diulang. Uji lompatan maju dan mundur lulus pada keempat video. Setelah 40.000 byte pertama, dua respons kosong diikuti data valid membuat video berputar kembali. Empat respons kosong berturut-turut menghentikan permintaan dan menampilkan “Sambungan media terputus.” Kasus V02 dan V03 dapat diulang dengan `npm.cmd test -- tests/unit/remux.test.ts`.
+
+### Belum diuji pada perubahan lokal
+
+Belum ada build atau pemasangan APK baru, uji MediaStore, izin penyimpanan Android 8–9, notifikasi Android 13 ke atas, putus jaringan nyata atau pemutaran ulang 52 berkas asli di HP. Hasil Redmi pada bagian v0.13.0 berasal dari sesi sebelumnya. Sesi lanjutan tidak mengakses Drive atau menghapus foto uji di HP.
+
+## Lanjutan 30 Desember 2026 · sinkronisasi otomatis Drive di kode lokal
+
+### Temuan dan perubahan
+
+- Sebelum perbaikan, pemeriksaan berkala berjeda 5 menit dan pemeriksaan saat kembali aktif tertahan sampai 1 menit. Dalam simulasi setelah 5 menit, indeks sudah berisi 3 postingan tetapi Jelajah acak masih menampilkan 2. Beranda hanya menghitung tambahan dari pemeriksaan terakhir.
+- `src/app/session.tsx` menjadwalkan pemeriksaan tiap 15 detik saat terlihat dan online, atau 60 detik dalam mode Hemat data. Saat kembali aktif atau online, pemeriksaan dapat langsung berjalan dengan jarak minimal 2 detik dari pemeriksaan sebelumnya. Permintaan manual menunggu pemeriksaan yang sedang berlangsung. [Panduan indeks](docs/08-INDEKS.md) mencatat penundaan setelah kegagalan dan batas cakupan sumber.
+- `src/sync/scan.ts` dan `src/data/drive.ts` memakai kembali peta file sesi bila cursor cocok dengan indeks lengkap. Pemeriksaan tanpa perubahan tidak membaca seluruh tabel file. `src/data/db.ts` mengembalikan perubahan postingan dari transaksi yang sama. Jelajah acak memperbarui daftar, Beranda mempertahankan posisi dan menampilkan jumlah postingan baru dari beberapa pemeriksaan. Story dan slide tambahan tidak menambah hitungan tersebut. `src/ui/media.tsx` menjaga aliran video tetap terbuka ketika file lain masuk.
+
+### Uji dan cara mengulang
+
+- `npm.cmd run typecheck`, `npm.cmd run lint`, `npm.cmd test` lulus (48/48). Uji D04 di `tests/unit/data.test.ts` dan `tests/unit/drive.test.ts` mencakup perubahan saat scan, slide, Story, penghapusan, batas folder dan pembacaan indeks saat tidak ada perubahan. Prettier lulus pada delapan file TypeScript yang diubah dalam tahap ini.
+- Dengan Drive dan Picker dimatikan pada build demo, jalankan `node node_modules/vite/bin/vite.js build --outDir .tmp/verify-013/autosync` lalu `node node_modules/vite/bin/vite.js preview --outDir .tmp/verify-013/autosync --port 4173 --strictPort`. Di terminal lain jalankan `npm.cmd run test:e2e -- --project=chromium --project=webkit`. Untuk mengulang khusus simulasi, gunakan `npm.cmd run test:e2e -- --project=chromium sync.spec.ts`.
+- Playwright lulus 31 kasus (22 Chromium dan 9 WebKit), 13 dilewati di WebKit (10 membutuhkan CDP, 2 membutuhkan pemutaran MP4 dan 1 khusus simulasi WebView Android). Tidak ada kegagalan.
+- `tests/e2e/sync.spec.ts` membangun viewer mode Android terisolasi. Chromium menggunakan waktu simulasi dan respons GET lokal. D04 dan simulasi G02 lulus untuk unggahan beruntun, tanggal lama, file di luar sumber, perubahan nama, penghapusan, jeda saat tersembunyi atau offline, Hemat data dan pemutaran TS. Saat respons otomatis ditahan, permintaan manual berikutnya berhasil mengambil unggahan susulan. Daftar folder hanya dipanggil satu kali saat awal.
+- Uji tambahan dengan skrip lokal sementara `node .tmp/sync-check/interrupted.mjs <direktori viewer Android>` memutus dua permintaan perubahan berturut-turut. Jeda meningkat menjadi 30 lalu 60 detik. Setelah pulih, file muncul dan pemeriksaan kembali berjeda 15 detik tanpa pemindaian ulang.
+- Pengukuran terpisah di Chromium desktop dengan jam nyata dan Drive tiruan, memakai `vite build --mode android --outDir .tmp/sync-check/viewer` dan skrip sementara `node .tmp/sync-check/load.mjs .tmp/sync-check/viewer`. Setelah 18.591 file fiktif dalam 19 halaman terbaca dan kartu pertama muncul, satu unggahan ditambahkan. Waktu tunggu menuju pemeriksaan 14,534 detik dan pemrosesan hingga tombol muncul 1,596 detik, total 16,13 detik. Postingan tampil di atas 158 ms setelah ketukan. Tidak ada permintaan daftar folder tambahan.
+
+- Pengukuran ulang dengan viewer Android hasil tes akhir dan data fiktif yang sama menghasilkan 16,121 detik hingga tombol muncul, 119 ms setelah ketukan dan tetap 19 halaman daftar folder. `git diff --check` lulus dengan peringatan konversi baris LF ke CRLF di Windows.
+
+### Belum diuji
+
+G02 dengan unggahan asli RaKeepsake, akses Drive langsung, jaringan seluler dan siklus aplikasi di HP belum diuji. Waktu simulasi tidak menjamin latensi di HP. Unggahan manual memerlukan izin baca yang mencakup file tersebut di dalam folder sumber. Tidak ada perubahan izin akun, build APK, pemasangan atau publikasi pada tahap ini.
+
+## Lanjutan 30 Desember 2026 · pilihan unduhan album di kode lokal
+
+- Masalah terulang di Chromium dan WebKit. Menahan album di Jelajah lalu mengetuk **Unduh** langsung menyimpan satu file tanpa bertanya. Ketika album baru dibuka, file itu selalu slide pertama.
+- `src/features/peek.tsx`, `feed.tsx`, `lightbox.tsx` dan `save.tsx` kini memakai pilihan yang sama. Deretan gambar kecil di `src/style.css` menandai slide aktif. Pilihan tetap mengikuti ID file saat slide baru masuk. Tombol unduh album tetap terlihat di atas video layar penuh ketika kontrol video menutupi bilah bawah.
+- `src/ui/overlay.ts` dan `common.tsx` memisahkan dialog dari media di belakangnya. Kembali dan Escape menutup pilihan tanpa mengunduh. WebKit sempat membiarkan dialog terbuka saat tautan unduh dipicu bersamaan dengan Kembali. Unduhan sekarang dimulai setelah navigasi dialog selesai. `src/ui/swipe.ts` menunda pemeriksaan ukuran layar sampai dibutuhkan agar modul unduhan dapat diuji tanpa browser.
+- Keputusan dan kriteria uji dicatat di [panduan media](docs/10-MEDIA.md) dan [F18](docs/14-UJI.md).
+
+### Cara mengulang dan hasil lokal
+
+1. Jalankan `npm.cmd run typecheck`, `npm.cmd run lint` dan `npm.cmd test`. Semuanya lulus, termasuk 48/48 tes unit dan pemeriksaan ukuran file kecil di `tests/unit/save.test.ts`. Prettier lulus pada 11 file kode dan tes yang berubah dalam tahap ini.
+2. Gunakan perintah build dan preview pada bagian sinkronisasi di atas dengan direktori `.tmp/verify-013/album`. Jalankan `npm.cmd run test:e2e -- --project=chromium --project=webkit`. Hasil akhir 34 lulus (24 Chromium dan 10 WebKit), 14 dilewati di WebKit dan tidak ada kegagalan. Untuk mengulang kasus unduhan tambahkan `--grep F18`.
+3. Di demo, tahan album Nara di Jelajah, geser ke slide kedua dan ketuk **Unduh**. Uji `tests/e2e/demo.spec.ts` memeriksa pembatalan, pilihan tunggal dan seluruh album. Empat hasil unduhan cocok dengan byte file sumber masing-masing. Dari grid dan layar penuh, slide keempat dan ketiga juga cocok. Dua skenario demo F18 lulus dua kali per browser dengan `--repeat-each=2`.
+4. Di `tests/e2e/sync.spec.ts`, simulasi Android di Chromium menyisipkan foto saat dialog terbuka. Slide 6 berubah menjadi 7 dan ID pilihan tetap sama. Unduhan video saja mengirim hanya ID video. Unduhan seluruh album mengirim tujuh ID sesuai urutan, termasuk video TS.
+5. Pemeriksaan tampilan di Chromium dan WebKit memakai 320 × 568, 360 × 640, 740 × 360 dan 1280 × 800, termasuk tema gelap dan teks 200% di layar terkecil. Tidak ada luapan horizontal dialog. Uji tambahan di pemutar Jelajah mengunduh foto ketiga dan tetap di posisi 3/4.
+
+### Belum diuji
+
+Belum ada build APK atau pengujian di HP dengan akun Google dan Galeri asli. Uji antrean berhenti pada permintaan ke antarmuka Android tiruan. Perubahan ini belum termasuk dalam APK v0.13.0.
+
+## Lanjutan 30 Desember 2026 · dialog unduhan melayang
+
+- Sesuai arahan pemilik, dialog unduhan bergaya iOS kini tampil di tengah layar. `src/ui/common.tsx` dan `src/style.css` menyediakan variasi tampilan khusus dialog ini. Dialog lain tetap memakai tampilan sebelumnya. `src/features/save.tsx` menampilkan **Slide ini**, **Semua slide** dan **Batal**. Gambar kecil baru dimuat setelah nomor slide diketuk.
+- Untuk mencoba dari demo, buka slide ketiga album Nara dan ketuk **Unduh**. Ketuk nomor di bawah judul untuk mengganti slide. Pilih salah satu tindakan atau ketuk **Batal** untuk kembali ke slide ketiga. Lihat [panduan media](docs/10-MEDIA.md) dan [matriks uji](docs/14-UJI.md).
+- `npm.cmd run typecheck`, `npm.cmd run lint`, `npm.cmd test` (48/48) dan Prettier pada lima file kode dan tes lulus. Gunakan prosedur build dan preview demo di bagian sinkronisasi dengan direktori `.tmp/verify-013/floating`. Hasil `npm.cmd run test:e2e -- --project=chromium --project=webkit` mencapai 34 lulus dan 14 dilewati di WebKit. Kasus F18 di `tests/e2e/demo.spec.ts` dan `tests/e2e/sync.spec.ts` memeriksa letak dialog, pemilih slide, pembatalan, byte hasil unduhan demo dan antrean Android tiruan.
+- Pemeriksaan visual di Chromium dan WebKit mencakup 320 × 568, 360 × 640, 390 × 844, 740 × 360 dan 1280 × 800, tema terang dan gelap, serta teks 200% di layar terkecil. Dialog awal muat di semua ukuran tersebut. Ketukan di luar dialog dan tombol Batal menghasilkan nol unduhan.
+
+### Belum diuji
+
+Pengujian memakai media fiktif. Tampilan di WebView HP dan penyimpanan di Galeri asli belum diuji. Belum ada build atau publikasi APK baru.
+
+## Versi 0.13.1 · 30 Desember 2026
+
+Versi ini menyatukan perbaikan lokal setelah v0.13.0 di atas, termasuk sinkronisasi Drive, pemutaran TS/FLV, transfer unduhan dan dialog album melayang. Nomor versi di `package.json`, `package-lock.json`, `android-app/app/build.gradle` dan `README.md` diperbarui. Catatan untuk pengguna ada di `CHANGELOG.md`.
+
+- `npm.cmd run typecheck`, `npm.cmd run lint` dan `npm.cmd test` lulus dengan 48 tes unit. Kompilasi dan uji JVM di [panduan media](docs/10-MEDIA.md) menghasilkan `SaveTransfer OK`. Hasil Playwright untuk antarmuka yang dikemas tercatat di bagian dialog unduhan.
+- `npm.cmd run build:app` berhasil. `apksigner verify --verbose --print-certs` memverifikasi tanda tangan yang sama dengan versi sebelumnya. `aapt2 dump badging` menunjukkan paket `id.rafeeds`, versi 0.13.1 dan kode 19. Lima berkas JS/CSS di APK cocok dengan hasil Vite.
+- `RaFeeds-v0.13.1-release.apk` berukuran 6.392.463 byte. SHA-256 dari `Get-FileHash RaFeeds.apk` adalah `b85f494716bc575cf5a8c3767c6b7a76c32ebd3311ae39dd5469484da3b360e8`. Prosedur publikasi memakai cabang `rilis` dan tag `v0.13.1` sesuai [panduan pengembangan](docs/PANDUAN.md).
+
+### Belum diuji di perangkat
+
+Pemasangan pembaruan di HP, unggahan Drive asli, izin penyimpanan, penulisan ke Galeri dan notifikasi unduhan di Android belum diuji untuk versi ini.

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useEffectEvent, useRef, useState, type RefObject } from 'react'
 import { useLocation } from 'react-router'
 import { ImageOff, Film, Music, Play, ExternalLink } from 'lucide-react'
 import { useCore, useFace } from '../app/session'
@@ -101,8 +101,22 @@ export function useAvatar(channel: Channel) {
 export function useMedia(asset: Asset | undefined, enabled = true, preview = false, width?: number) {
   const { source } = useCore()
   const [state, set] = useState<{ src?: string; error?: string; key?: string }>({})
-  const key = asset && JSON.stringify([asset.id, asset.version, preview, width])
+  // Membaca ulang indeks membuat objek baru. Pertahankan aliran bila sumber dan versi masih sama.
+  const current = useEffectEvent(() => asset)
+  const key =
+    asset &&
+    JSON.stringify([
+      asset.id,
+      asset.version,
+      asset.mime,
+      asset.size,
+      preview && asset.preview,
+      asset.local,
+      preview,
+      width,
+    ])
   useEffect(() => {
+    const asset = current()
     if (!asset || !enabled) return
     const controller = new AbortController()
     let release: (() => void) | undefined
@@ -125,7 +139,7 @@ export function useMedia(asset: Asset | undefined, enabled = true, preview = fal
       controller.abort()
       release?.()
     }
-  }, [source, asset, enabled, preview, width, key])
+  }, [source, enabled, preview, width, key])
   return state.key === key && enabled ? state : {}
 }
 export function useVisible(ref: RefObject<HTMLElement | null>, visible?: () => void) {

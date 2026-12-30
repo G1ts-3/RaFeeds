@@ -15,17 +15,14 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.os.StatFs;
-import android.os.SystemClock;
 import android.provider.MediaStore;
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
-import java.security.MessageDigest;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
@@ -137,7 +134,13 @@ final class SaveGate {
             item.name = name(info.getString("name"), item.type);
             long size = Long.parseLong(info.getString("size"));
             if (!item.type.matches("(image|video|audio)/[a-z0-9.+-]+") || size <= 0) { result = "gone"; return; }
-            if (exists(item, size)) { result = "exists"; return; }
+            File target = null;
+            if (Build.VERSION.SDK_INT < 29) {
+                File dir = Environment.getExternalStoragePublicDirectory(folder(item.type));
+                target = SaveTransfer.legacyTarget(dir, item.name, size);
+                if (target == null) { result = "exists"; return; }
+                item.name = target.getName();
+            } else if (exists(item, size)) { result = "exists"; return; }
             if (new StatFs(Environment.getExternalStorageDirectory().getPath()).getAvailableBytes() < size + (100L << 20)) {
                 result = "space";
                 return;
@@ -146,7 +149,7 @@ final class SaveGate {
             item.state = "loading";
             large = size > LARGE;
             if (large) SaveService.begin(activity, item);
-            copy(id, item, size, info.optString("md5Checksum"));
+            copy(id, item, target, info.optString("md5Checksum"));
             result = "done";
         } catch (InterruptedException e) { result = "cancelled"; }
         catch (IOException | JSONException | GeneralSecurityException | RuntimeException e) { result = item.stop ? "cancelled" : "network"; }
@@ -197,10 +200,6 @@ final class SaveGate {
     }
 
     private boolean exists(Item item, long size) {
-        if (Build.VERSION.SDK_INT < 29) {
-            File f = new File(Environment.getExternalStoragePublicDirectory(folder(item.type)), item.name);
-            return f.length() == size;
-        }
         try (Cursor c = app.getContentResolver().query(table(item.type), new String[] {"_id"},
                 "_display_name=? AND _size=? AND relative_path=?",
                 new String[] {item.name, String.valueOf(size), folder(item.type) + "/"}, null)) {
@@ -208,66 +207,40 @@ final class SaveGate {
         }
     }
 
-    private void copy(String id, Item item, long size, String md5)
+    private void copy(String id, Item item, File target, String md5)
             throws IOException, InterruptedException, GeneralSecurityException {
-        ContentResolver files = app.getContentResolver();
-        File file = null;
-        if (Build.VERSION.SDK_INT >= 29) {
-            ContentValues v = new ContentValues();
-            v.put("_display_name", item.name);
-            v.put("mime_type", item.type);
-            v.put("relative_path", folder(item.type));
-            v.put("is_pending", 1);
-            item.uri = files.insert(table(item.type), v);
-            if (item.uri == null) throw new IOException("insert");
-        } else {
-            File dir = Environment.getExternalStoragePublicDirectory(folder(item.type));
-            dir.mkdirs();
-            file = new File(dir, item.name);
+        SaveTransfer transfer = new SaveTransfer(item.total, md5,
+            from -> gate.fetch("files/" + id + "?alt=media", "bytes=" + from + "-"),
+            () -> item.stop, done -> {
+                item.done = done;
+                if (item.total > LARGE) SaveService.progress(app, item);
+            });
+        if (target != null) {
+            transfer.writeNew(target);
+            MediaScannerConnection.scanFile(app, new String[] {target.getPath()}, new String[] {item.type},
+                (path, uri) -> item.uri = uri);
+            return;
         }
+        ContentResolver files = app.getContentResolver();
+        ContentValues v = new ContentValues();
+        v.put("_display_name", item.name);
+        v.put("mime_type", item.type);
+        v.put("relative_path", folder(item.type));
+        v.put("is_pending", 1);
+        item.uri = files.insert(table(item.type), v);
+        if (item.uri == null) throw new IOException("insert");
         boolean ok = false;
-        try (OutputStream out = file == null ? files.openOutputStream(item.uri, "w") : new FileOutputStream(file)) {
-            if (out == null) throw new IOException("open");
-            MessageDigest sum = MessageDigest.getInstance("MD5");
-            byte[] b = new byte[128 * 1024];
-            // Jaringan yang putus dilanjutkan dari byte terakhir.
-            for (int failed = 0; item.done < size; ) {
-                HttpURLConnection c = null;
-                try {
-                    c = gate.fetch("files/" + id + "?alt=media", "bytes=" + item.done + "-");
-                    if (c.getResponseCode() != 206) throw new IOException("HTTP " + c.getResponseCode());
-                    InputStream in = c.getInputStream();
-                    for (int n; item.done < size && (n = in.read(b, 0, (int) Math.min(b.length, size - item.done))) > 0; ) {
-                        if (item.stop) throw new InterruptedException();
-                        out.write(b, 0, n);
-                        sum.update(b, 0, n);
-                        item.done += n;
-                        failed = 0;
-                        if (size > LARGE) SaveService.progress(app, item);
-                    }
-                    if (item.done < size) throw new IOException("putus");
-                } catch (IOException e) {
-                    if (item.stop) throw new InterruptedException();
-                    if (++failed > 6) throw e;
-                    SystemClock.sleep(1500L * failed);
-                } finally { if (c != null) c.disconnect(); }
+        try {
+            try (OutputStream out = files.openOutputStream(item.uri, "w")) {
+                if (out == null) throw new IOException("open");
+                transfer.write(out);
             }
-            out.flush();
-            StringBuilder hex = new StringBuilder();
-            for (byte x : sum.digest()) hex.append(String.format("%02x", x));
-            if (!md5.isEmpty() && !md5.equals(hex.toString())) throw new IOException("isi berbeda");
+            v.clear();
+            v.put("is_pending", 0);
+            if (files.update(item.uri, v, null, null) != 1) throw new IOException("update");
             ok = true;
         } finally {
-            if (!ok) {
-                if (file == null) files.delete(item.uri, null, null);
-                else file.delete();
-            }
+            if (!ok) files.delete(item.uri, null, null);
         }
-        if (file == null) {
-            ContentValues v = new ContentValues();
-            v.put("is_pending", 0);
-            files.update(item.uri, v, null, null);
-        } else MediaScannerConnection.scanFile(app, new String[] {file.getPath()}, new String[] {item.type},
-            (path, uri) -> item.uri = uri);
     }
 }

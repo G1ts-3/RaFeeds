@@ -11,6 +11,8 @@
   --text: #14201e;
   --muted: #51645f;
   --accent: #076b53;
+  --alert-action: #0065d5;
+  --alert-surface: #f7f7faf7;
   --on-accent: #fff;
   --favorite: #b31e4b;
   --danger: #a82e29;
@@ -35,6 +37,8 @@
   --text: #f4f7f6;
   --muted: #adb9b6;
   --accent: #75e2bf;
+  --alert-action: #62afff;
+  --alert-surface: #242426f7;
   --on-accent: #09231d;
   --favorite: #ff8295;
   --danger: #ff9994;
@@ -54,6 +58,8 @@
     --text: #f4f7f6;
     --muted: #adb9b6;
     --accent: #75e2bf;
+    --alert-action: #62afff;
+    --alert-surface: #242426f7;
     --on-accent: #09231d;
     --favorite: #ff8295;
     --danger: #ff9994;
@@ -1856,7 +1862,8 @@ html[data-app] .immersive > nav {
   padding: 28px 6px calc(8px + var(--bottom)) 16px;
   background: linear-gradient(transparent, #000b);
 }
-.lightbox:has(.slide:not([inert]) > video) .lightBottom {
+.lightbox:has(.slide:not([inert]) > video) .lightBottom,
+.lightbox:not(:has(.slide:not([inert]) > video)) .lightTop [aria-label='Unduh'] {
   display: none;
 }
 .lightTop > *,
@@ -2340,13 +2347,123 @@ body:has(.peek) {
   background: transparent;
 }
 
-.saving {
-  display: grid;
+dialog.alert {
+  width: min(282px, 100% - 40px);
+  margin: auto;
+  max-height: calc(100dvh - 32px - var(--safe) - var(--bottom));
+  border: 0;
+  border-radius: 20px;
+  background: var(--alert-surface);
+  box-shadow:
+    0 14px 52px #0002,
+    inset 0 0 0 1px var(--glass-highlight);
+  text-align: center;
+  font-size: 1.0625rem;
+  line-height: 1.28;
+  letter-spacing: -0.018em;
+  overscroll-behavior: contain;
+}
+dialog.alert::backdrop {
+  background: #0005;
+  backdrop-filter: blur(2px);
+}
+@media (prefers-reduced-motion: no-preference) {
+  dialog.alert[open] {
+    animation: zoomIn 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+}
+.alert h2 {
+  padding: 19px 16px 16px;
+  font-size: inherit;
+  line-height: 1.25;
+}
+.alert p {
+  margin: 0 16px 12px;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+.alert section > button,
+.alert .saving button {
+  display: block;
+  width: 100%;
+  color: var(--alert-action);
+  min-height: 46px;
+  padding: 10px 12px;
+  box-shadow: inset 0 1px color-mix(in srgb, var(--text) 14%, transparent);
+  outline-offset: -4px;
+}
+.alert section > button:last-child {
+  font-weight: 600;
+}
+.alert section > button:active,
+.alert .saving button:active {
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+}
+.alert section > .savePicker {
+  margin-top: -16px;
+  box-shadow: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-size: 0.8125rem;
+  padding: 4px 12px 12px;
+  color: color-mix(in srgb, var(--text) 75%, transparent);
+  letter-spacing: 0;
+}
+.savePicker[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.saveSlides {
+  display: flex;
   gap: 8px;
-  margin-bottom: 12px;
+  min-width: 0;
+  padding: 4px;
+  margin: 0 12px 12px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.saveSlides button {
+  position: relative;
+  flex: 0 0 clamp(54px, calc(25% - 6px), 84px);
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--surface);
+}
+.saveSlides [aria-pressed='true'] {
+  outline: 2px solid var(--alert-action);
+  outline-offset: 2px;
+}
+.saveSlides .slideNumber,
+.saveSlides button > svg {
+  position: absolute;
+  bottom: 4px;
+  left: 4px;
+  background: #101315c9;
+  color: white;
+  border-radius: 7px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  min-width: 21px;
+  line-height: 21px;
+}
+.saveSlides button > svg {
+  inset: 4px 4px auto auto;
+  height: 21px;
+  padding: 4px;
+}
+.saveSlides [aria-pressed='true'] .slideNumber {
+  background: var(--alert-action);
+  color: var(--on-accent);
+}
+.alert .saving button {
+  color: var(--danger);
 }
 .saving progress {
-  width: 100%;
+  display: block;
+  width: calc(100% - 32px);
+  margin: 0 auto 12px;
   height: 4px;
-  accent-color: var(--accent);
+  accent-color: var(--alert-action);
 }

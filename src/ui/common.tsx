@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { ArrowLeft, X } from 'lucide-react'
 import { Link } from 'react-router'
 import { appName, useBack } from '../app/session'
@@ -70,22 +70,27 @@ export function Header({
 export function Dialog({
   title,
   close,
+  variant = 'sheet',
   children,
 }: {
   title: string
   close: () => void
+  variant?: 'sheet' | 'alert'
   children: ReactNode
 }) {
   const ref = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = ref.current!
     el.showModal()
     return () => el.close()
   }, [])
   return (
     <dialog
+      className={variant === 'alert' ? 'alert' : undefined}
       aria-label={title}
       ref={ref}
+      onKeyDown={(e) => e.stopPropagation()}
+      onWheel={(e) => e.stopPropagation()}
       onCancel={(e) => {
         e.preventDefault()
         close()
@@ -94,14 +99,19 @@ export function Dialog({
         if (e.target === ref.current) close()
       }}
     >
-      <section className="sheet">
-        <div className="flex items-center justify-between">
+      <section className={variant === 'sheet' ? 'sheet' : undefined}>
+        {variant === 'alert' ? (
           <h2>{title}</h2>
-          <button aria-label="Tutup" className="icon" onClick={close}>
-            <X />
-          </button>
-        </div>
+        ) : (
+          <div className="flex items-center justify-between">
+            <h2>{title}</h2>
+            <button aria-label="Tutup" className="icon" onClick={close}>
+              <X />
+            </button>
+          </div>
+        )}
         {children}
+        {variant === 'alert' && <button onClick={close}>Batal</button>}
       </section>
     </dialog>
   )

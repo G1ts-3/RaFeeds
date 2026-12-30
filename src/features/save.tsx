@@ -1,17 +1,24 @@
-import { useEffect, useState, useSyncExternalStore } from 'react'
-import { Download, X } from 'lucide-react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { createPortal } from 'react-dom'
+import { ChevronDown, Download, Play } from 'lucide-react'
 import { useCore } from '../app/session'
 import type { Source } from '../data/db'
-import type { Asset, Post } from '../domain/model'
+import { audio, video, type Asset, type Post } from '../domain/model'
 import { Dialog } from '../ui/common'
+import { Picture } from '../ui/media'
+import { useOverlay } from '../ui/overlay'
 
 type State = 'waiting' | 'loading' | 'done' | 'exists' | 'space' | 'cancelled' | 'gone' | 'network'
 type Report = Record<string, { state: State; done: number; total: number; audio?: boolean }>
 /** Di atas ukuran ini pengguna diminta memastikan dulu, supaya kuota tidak habis tanpa sengaja. */
 const heavy = 100 * 1024 * 1024
-export const bytes = (n: number) =>
-  (n >= 2 ** 30 ? n / 2 ** 30 : n / 2 ** 20).toLocaleString('id-ID', { maximumFractionDigits: 1 }) +
-  (n >= 2 ** 30 ? ' GB' : ' MB')
+export const bytes = (n: number) => {
+  const unit = n >= 2 ** 30 ? 3 : n >= 2 ** 20 ? 2 : n >= 1024 ? 1 : 0
+  return (
+    (n / 1024 ** unit).toLocaleString('id-ID', { maximumFractionDigits: 1 }) +
+    [' B', ' KB', ' MB', ' GB'][unit]
+  )
+}
 
 /** Satu ringkasan untuk semua unduhan yang baru selesai. */
 export function summary(list: { state: State; audio?: boolean }[]) {
@@ -74,9 +81,14 @@ async function watch(notify: (s: string) => void) {
 async function save(source: Source, assets: Asset[], notify: (s: string) => void) {
   if (source.direct) {
     for (const a of assets) {
-      const res = await fetch('/save/start?id=' + encodeURIComponent(a.id), { cache: 'no-store' })
+      const res = await fetch('/save/start?id=' + encodeURIComponent(a.id), {
+        cache: 'no-store',
+        signal: source.signal,
+      })
+      if (!res.ok) throw Error()
       const { result } = (await res.json()) as { result: string }
       if (result === 'permission') return notify('Izinkan akses penyimpanan, lalu ketuk Unduh lagi.')
+      if (result !== 'started') throw Error()
     }
     notify(assets.length > 1 ? 'Mengunduh ' + assets.length + ' media…' : 'Mengunduh…')
     return watch(notify)
@@ -91,7 +103,7 @@ async function save(source: Source, assets: Asset[], notify: (s: string) => void
   }
   notify('Unduhan dimulai.')
 }
-export function useSave() {
+function useSave() {
   const { source, notify } = useCore()
   return (assets: Asset[]) =>
     void save(source, assets, notify).catch((e) =>
@@ -114,57 +126,109 @@ function Running() {
         {now.total ? ' dari ' + bytes(now.total) : ''}
       </p>
       <progress aria-label="Kemajuan unduhan" max={100} value={percent} />
-      <button className="action" onClick={() => void fetch('/save/cancel', { cache: 'no-store' })}>
-        <X size={18} />
-        Batalkan unduhan
-      </button>
+      <button onClick={() => void fetch('/save/cancel', { cache: 'no-store' })}>Hentikan unduhan</button>
     </div>
   )
 }
-/** `a` adalah media yang sedang dilihat. Kosong bila seluruh album tampil sekaligus. */
-export function SaveButton({ p, a }: { p: Post; a?: Asset }) {
+/** Ikat pilihan ke ID file agar slide tidak bergeser saat isi album diperbarui. */
+function SaveDialog({ p, initial, close }: { p: Post; initial: string; close: () => void }) {
   const start = useSave(),
-    [ask, setAsk] = useState(false),
-    size = (list: Asset[]) => list.reduce((n, i) => n + (Number(i.size) || 0), 0),
-    one = a ?? (p.assets.length === 1 ? p.assets[0] : undefined),
-    total = size(p.assets)
+    choice = useRef<Asset[]>(undefined),
+    back = useOverlay(() => {
+      close()
+      // WebKit dapat membatalkan navigasi Kembali jika tautan unduh dibuka bersamaan.
+      if (choice.current) start(choice.current)
+    }, 'download'),
+    [selected, select] = useState(initial),
+    [expanded, expand] = useState(false),
+    toggle = useRef<HTMLButtonElement>(null),
+    strip = useRef<HTMLDivElement>(null),
+    index = p.assets.findIndex((item) => item.id === selected),
+    one = p.assets[index],
+    total = p.assets.reduce((sum, item) => sum + (Number(item.size) || 0), 0),
+    multiple = p.assets.length > 1
+  useEffect(() => {
+    strip.current
+      ?.querySelector('[aria-pressed=true]')
+      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [index, expanded])
   const go = (list: Asset[]) => {
-    setAsk(false)
-    start(list)
+    if (choice.current) return
+    choice.current = list
+    back()
   }
-  const label = (list: Asset[]) => (size(list) ? ' · ' + bytes(size(list)) : '')
+  const size = (n: number) => (n > 0 ? ' · ' + bytes(n) : '')
+  return createPortal(
+    <Dialog variant="alert" title="Unduh ke perangkat" close={() => back()}>
+      {multiple && one && (
+        <button
+          className="savePicker"
+          ref={toggle}
+          aria-expanded={expanded}
+          onClick={() => expand(!expanded)}
+        >
+          Slide {index + 1} dari {p.assets.length} · {audio(one) ? 'Audio' : video(one) ? 'Video' : 'Foto'}
+          <ChevronDown size={14} aria-hidden="true" />
+        </button>
+      )}
+      {!one && <p role="status">Slide ini sudah tidak tersedia. Pilih slide lain.</p>}
+      {((multiple && expanded) || !one) && (
+        <div className="saveSlides" role="group" aria-label="Pilih slide" ref={strip}>
+          {p.assets.map((item, n) => (
+            <button
+              key={item.id}
+              aria-label={'Pilih slide ' + (n + 1)}
+              aria-pressed={n === index}
+              onClick={() => {
+                select(item.id)
+                expand(false)
+                toggle.current?.focus({ preventScroll: true })
+              }}
+            >
+              <Picture post={p} index={n} tile />
+              <span className="slideNumber">{n + 1}</span>
+              {video(item) && !audio(item) && <Play size={14} fill="currentColor" />}
+            </button>
+          ))}
+        </div>
+      )}
+      {total >= heavy && <p>Ukuran unduhan besar. Sebaiknya pakai Wi-Fi.</p>}
+      <Running />
+      {one && (
+        <button onClick={() => go([one])}>
+          {multiple ? 'Slide ini' : 'Unduh'}
+          {size(Number(one.size))}
+        </button>
+      )}
+      {multiple && (
+        <button onClick={() => go(p.assets)}>
+          Semua slide{p.assets.every((item) => item.size) && size(total)}
+        </button>
+      )}
+    </Dialog>,
+    document.body,
+  )
+}
+export function SaveButton({ p, a, closePreview }: { p: Post; a: Asset; closePreview?: () => void }) {
+  const start = useSave(),
+    [ask, setAsk] = useState<string>()
   return (
     <>
       <button
-        className="icon"
+        className={closePreview ? undefined : 'icon'}
         aria-label="Unduh"
+        aria-haspopup={p.assets.length > 1 ? 'dialog' : undefined}
         onClick={() => {
-          if (!progress && one && p.assets.length === 1 && total < heavy) start([one])
-          else setAsk(true)
+          if (!progress && p.assets.length === 1 && Number(a.size ?? 0) < heavy) {
+            start([a])
+            closePreview?.()
+          } else setAsk(a.id)
         }}
       >
+        {closePreview && 'Unduh'}
         <Download />
       </button>
-      {ask && (
-        <Dialog title="Unduh ke perangkat" close={() => setAsk(false)}>
-          <Running />
-          {one && (
-            <button className="action" onClick={() => go([one])}>
-              <Download size={18} />
-              {p.assets.length > 1 ? 'Yang sedang dilihat' : 'Unduh'}
-              {label([one])}
-            </button>
-          )}
-          {p.assets.length > 1 && (
-            <button className="action" onClick={() => go(p.assets)}>
-              <Download size={18} />
-              Semua {p.assets.length} media{label(p.assets)}
-            </button>
-          )}
-          {!one && <p>Untuk mengunduh satu saja, buka dulu foto atau videonya.</p>}
-          {total >= heavy && <p>File ini besar. Sebaiknya pakai Wi-Fi.</p>}
-        </Dialog>
-      )}
+      {ask && <SaveDialog p={p} initial={ask} close={() => setAsk(undefined)} />}
     </>
   )
 }

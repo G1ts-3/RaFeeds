@@ -14,6 +14,7 @@ Gunakan [fixture](15-FIXTURE.md) untuk pengujian deterministik. Catat status per
 | F06 | Cari nama, handle ber-underscore dan caption, gunakan filter tanpa hasil | Hasil sesuai, reset pulih, hasil lama tidak menimpa query baru. |
 | F07 | Tonton sampai 12 detik, keluar sebelum selesai, buka lagi | Tombol lanjut mengarah ke posisi tersimpan. File pendek yang selesai tidak muncul di Lanjut menonton. |
 | F08 | Ganti tema, zoom 200%, keyboard, Back, VoiceOver atau TalkBack | Fokus, label, dialog dan aksi utama tetap dapat diakses. |
+| F18 | Unduh dari grid, pratinjau tekan lama dan layar penuh. Ketuk nomor slide untuk mengganti pilihan, batalkan, lalu unduh seluruh album campuran. | Dialog muncul di tengah layar dengan pratinjau terlipat dan menunggu konfirmasi. Pilihan tunggal mengikuti ID meski urutan berubah. Semua file asli diterima masing-masing sekali. Batal dan Kembali menutup dialog dan mempertahankan posisi. |
 | D01 | Parser nama valid, tanggal kabisat, format asing dan file dengan hari salah | Tidak menebak data invalid. Handle utuh. |
 | D02 | Tambahkan sidecar terlambat, duplikat index, MIME salah dan file di luar root | Hanya grup sah digabung. Data berbahaya ditolak. |
 | D03 | Simulasikan halaman kosong dengan nextPageToken, crash di tengah scan dan ulangi | Upsert idempoten tanpa halaman hilang. |
