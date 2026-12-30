@@ -22,6 +22,7 @@ Gunakan [fixture](15-FIXTURE.md) untuk pengujian deterministik. Catat status per
 | D05 | Rename, pindah subtree, revoke, perubahan sumber dan dua root tumpang tindih | Item valid bertahan, item tanpa akses hilang dari semua query dan cache. |
 | D06 | Simulasikan hasil tak lengkap, 401, 403, 404, 429 dan 5xx | Pesan sesuai sebab, retry terbatas, tidak ada penghapusan sumber. |
 | D07 | Uji 50.000 row, waktu identik, lebih dari 100 halaman dan pencarian | Hitungan unik cocok, tidak ada lompatan atau penggandaan pada pagination stabil. |
+| D08 | Buka dengan indeks kosong dan tersimpan, unggah ke Drive simulasi, muat ulang di empat menu, aktifkan Hemat data, sembunyikan saat respons tertahan lalu kembali dan putus-sambung jaringan | Verifikasi akun sebelum membaca perubahan. Periksa segera saat dibuka, kembali aktif, online atau dimuat ulang dan tiap 30 detik selama aktif. Hentikan permintaan otomatis saat tersembunyi atau offline. Klip baru masuk setelah video aktif. Penanda rusak pulih otomatis dan izin parsial tetap memungkinkan pembaruan file lain. |
 
 ## P0 · Integrasi, keamanan dan perangkat
 

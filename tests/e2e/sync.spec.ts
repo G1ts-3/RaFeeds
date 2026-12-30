@@ -61,7 +61,7 @@ async function android(page: Page, info: TestInfo) {
     }
     if (path.startsWith('/thumb/') || path === '/me')
       return route.fulfill({ body: photo, contentType: 'image/webp' })
-    if (path === '/media/siaran') {
+    if (path.startsWith('/media/siaran')) {
       const from = Number(url.searchParams.get('from'))
       const length = Math.min(40000, Number(url.searchParams.get('length')))
       return route.fulfill({
@@ -91,14 +91,17 @@ test('D04 G02 · unggahan muncul di viewer Android tanpa muat ulang', async ({ p
   // Tanggal file lama. Urutan acak yang sudah tersimpan juga harus memuat ID baru.
   upload(file('tamu'))
   upload(file('luar', '21', 'folder_lain'))
-  await page.clock.fastForward(16000)
+  const previous = requests.checks
+  await page.clock.fastForward(20000)
+  expect(requests.checks).toBe(previous)
+  await page.clock.fastForward(11000)
   await expect(tiles).toHaveCount(3)
   await expect(tiles.first()).toHaveAccessibleName(/tamu/i)
   await tab('Beranda')
   await expect(banner).toHaveText('1 postingan baru')
   const first = await active.locator('article').first().getAttribute('data-post')
   upload(file('datang'))
-  await page.clock.fastForward(16000)
+  await page.clock.fastForward(31000)
   await expect(banner).toHaveText('2 postingan baru')
   await expect(active.locator('article').first()).toHaveAttribute('data-post', first!)
   await banner.click()
@@ -136,7 +139,7 @@ test('D04 G02 · unggahan muncul di viewer Android tanpa muat ulang', async ({ p
     mimeType: 'video/mp2ts',
     size: String(video.length),
   })
-  await page.clock.fastForward(16000)
+  await page.clock.fastForward(31000)
   await expect(tiles.first()).toHaveAccessibleName(/siaran/i)
   await tiles.first().click()
   const player = active.locator('.stage video')
@@ -148,7 +151,7 @@ test('D04 G02 · unggahan muncul di viewer Android tanpa muat ulang', async ({ p
   })
   await expect.poll(time).toBeGreaterThan(15.3)
   upload(file('sambil'))
-  await page.clock.fastForward(16000)
+  await page.clock.fastForward(31000)
   await expect(page.locator('main[data-path="/jelajah"] .tile')).toHaveCount(6)
   await expect.poll(time).toBeGreaterThan(16)
   expect(await player.evaluate((el: HTMLVideoElement) => el.src)).toBe(src)
@@ -156,7 +159,7 @@ test('D04 G02 · unggahan muncul di viewer Android tanpa muat ulang', async ({ p
   await expect(tiles.first()).toHaveAccessibleName(/sambil/i)
   // Nama baru, tetapi ID tetap sama. Tidak ada penambahan jumlah postingan.
   upload({ ...file('sambil'), name: 'ig_post_ubah_sabtu_12-12-2026.webp', version: '2' })
-  await page.clock.fastForward(16000)
+  await page.clock.fastForward(31000)
   await expect(tiles.first()).toHaveAccessibleName(/ubah/i)
   await expect(tiles).toHaveCount(6)
 
@@ -166,9 +169,9 @@ test('D04 G02 · unggahan muncul di viewer Android tanpa muat ulang', async ({ p
   await expect(page.getByText('Tersimpan di perangkat ini')).toBeVisible()
   const saving = requests.checks
   upload(file('hemat'))
-  await page.clock.fastForward(30000)
+  await page.clock.fastForward(20000)
   expect(requests.checks).toBe(saving)
-  await page.clock.fastForward(31000)
+  await page.clock.fastForward(11000)
   await expect(page.locator('main[data-path="/jelajah"] .tile')).toHaveCount(7)
   expect(requests.checks).toBe(saving + 1)
 
@@ -180,7 +183,7 @@ test('D04 G02 · unggahan muncul di viewer Android tanpa muat ulang', async ({ p
   requests.hold = new Promise<void>((done) => {
     release = done
   })
-  await page.clock.fastForward(61000)
+  await page.clock.fastForward(31000)
   await expect.poll(() => requests.checks).toBe(saving + 2)
   upload(file('susulan'))
   await manual.click()
@@ -191,6 +194,129 @@ test('D04 G02 · unggahan muncul di viewer Android tanpa muat ulang', async ({ p
   await expect(page.locator('main[data-path="/jelajah"] .tile')).toHaveCount(8)
   await expect(manual).toBeEnabled()
   expect(requests.checks).toBe(saving + 3)
+  expect(requests.lists).toBe(1)
+  expect(unexpected).toEqual([])
+})
+
+test('D08 · buka ulang, refresh setiap menu dan sisipkan video baru tanpa memulai ulang pemutar', async ({
+  page,
+}, info) => {
+  const { origin, initial, file, upload, requests, unexpected, video } = await android(page, info)
+  const clip = (id: string) => ({
+    ...file(id),
+    name: 'tt_post_' + id + '_sabtu_12-12-2026.ts',
+    mimeType: 'video/mp2ts',
+    size: String(video.length),
+  })
+  initial.push(file('awal'), clip('siaran'))
+  const tab = (name: string) => page.getByRole('navigation').getByRole('link', { name, exact: true }).click()
+  const active = page.locator('main[data-at=on]')
+  const button = active.getByRole('button', { name: 'Muat ulang' })
+  const cdp = await page.context().newCDPSession(page)
+  const pull = async () => {
+    await page.waitForTimeout(400)
+    const expected = requests.checks + 1
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 180, y: 240 }] })
+    for (let i = 1; i <= 8; i++)
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: 180, y: 240 + i * 30 }],
+      })
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await expect.poll(() => requests.checks).toBe(expected)
+    await expect(button).toBeEnabled()
+  }
+  const refresh = async () => {
+    const expected = requests.checks + 1
+    await button.click()
+    await expect.poll(() => requests.checks).toBe(expected)
+    await expect(button).toBeEnabled()
+  }
+  await page.goto(origin)
+  await expect(active.locator('article').first()).toBeVisible()
+  const before = requests.checks
+  upload(file('buka'))
+  await page.reload()
+  await expect(page.locator('.fresh')).toHaveText('1 postingan baru')
+  expect(requests.checks).toBe(before + 1)
+  upload(file('beranda'))
+  await refresh()
+  await expect(active.locator('article').first()).toContainText('@beranda')
+  await expect(page.locator('.fresh')).toHaveCount(0)
+  await tab('Jelajah')
+  upload(file('jelajah'))
+  await refresh()
+  await expect(active.locator('.tile').first()).toHaveAccessibleName(/jelajah/i)
+  await tab('Koleksi')
+  upload(file('koleksi'))
+  await refresh()
+  await expect(active.getByRole('heading', { name: 'Koleksi' })).toBeVisible()
+  await pull()
+  await tab('Video')
+  const player = active.locator('.panel.on')
+  await expect(player.locator('.copy b')).toHaveText('@siaran')
+  const stream = player.locator('video')
+  await expect.poll(() => stream.evaluate((el: HTMLVideoElement) => el.currentTime)).toBeGreaterThan(0.2)
+  const url = await stream.getAttribute('src')
+  await pull()
+  upload(clip('siarandua'))
+  await refresh()
+  await expect(player.locator('.copy b')).toHaveText('@siaran')
+  await expect(stream).toHaveAttribute('src', url!)
+  await expect(active.locator('.panel:not(.on) .copy b').first()).toHaveText('@siarandua')
+  await page.keyboard.press('ArrowDown')
+  await expect(player.locator('.copy b')).toHaveText('@siarandua')
+  await tab('Jelajah')
+  await expect(active.locator('.tile')).toHaveCount(7)
+  expect(requests.lists).toBe(1)
+  expect(unexpected).toEqual([])
+})
+
+test('D08 · keluar saat Drive masih menunggu lalu lanjut segera dari indeks terakhir', async ({
+  page,
+}, info) => {
+  const { origin, initial, file, upload, requests, unexpected } = await android(page, info)
+  initial.push(file('awal'))
+  await page.goto(origin)
+  await expect(page.locator('article').first()).toBeVisible()
+  const before = requests.checks
+  let release!: () => void
+  requests.hold = new Promise<void>((done) => {
+    release = done
+  })
+  await page.clock.fastForward(31000)
+  await expect.poll(() => requests.checks).toBe(before + 1)
+  const hidden = (value: boolean) =>
+    page.evaluate((value) => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }, value)
+  await hidden(true)
+  upload(file('kembali'))
+  await page.clock.fastForward(95000)
+  expect(requests.checks).toBe(before + 1)
+  requests.hold = undefined
+  await hidden(false)
+  // Respons lama masih ditahan. Pemeriksaan baru harus bisa berjalan tanpa menunggunya.
+  await expect(page.locator('.fresh')).toHaveText('1 postingan baru')
+  release()
+  requests.hold = new Promise<void>((done) => {
+    release = done
+  })
+  await page.clock.fastForward(31000)
+  await expect.poll(() => requests.checks).toBe(before + 3)
+  // Muat ulang selama pemeriksaan membawa unggahan yang masuk setelah permintaan pertama.
+  upload(file('susulan'))
+  const active = page.locator('main[data-at=on]')
+  const button = active.getByRole('button', { name: 'Muat ulang' })
+  await button.click()
+  await expect(button).toBeDisabled()
+  expect(requests.checks).toBe(before + 3)
+  requests.hold = undefined
+  release()
+  await expect(active.locator('article').first()).toContainText('@susulan')
+  await expect(page.locator('.fresh')).toHaveCount(0)
+  expect(requests.checks).toBe(before + 4)
   expect(requests.lists).toBe(1)
   expect(unexpected).toEqual([])
 })
@@ -225,7 +351,7 @@ test('F18 · antrean Android menerima hanya slide terpilih atau seluruh album se
   await sheet.getByRole('button', { name: 'Pilih slide 6' }).click()
   // Slide terlambat masuk saat dialog terbuka. Pilihan harus tetap mengarah ke foto7.
   upload(slide(3))
-  await page.clock.fastForward(16000)
+  await page.clock.fastForward(31000)
   await expect(sheet.getByRole('button', { name: /Slide 7 dari 7/ })).toBeVisible()
   expect(saved).toEqual([])
   await one.click()

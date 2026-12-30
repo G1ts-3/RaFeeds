@@ -50,7 +50,7 @@ export interface Source {
   db: DB
   name: string
   signal: AbortSignal
-  sync: (onProgress: (total: number) => void, rebuild?: boolean) => Promise<SyncResult>
+  sync: (onProgress: (total: number) => void, rebuild?: boolean, abort?: AbortSignal) => Promise<SyncResult>
   open: (
     asset: Post['assets'][number],
     signal: AbortSignal,

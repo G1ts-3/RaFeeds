@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Camera, RefreshCw } from 'lucide-react'
+import { Camera } from 'lucide-react'
 import { useArrived } from '../ui/swipe'
 import { makeFace } from '../ui/media'
 import { Link, useLocation } from 'react-router'
@@ -17,7 +17,7 @@ import {
 } from 'lucide-react'
 import { type Filter, type Channel, normalized, platforms } from '../domain/model'
 import { useMarks, usePost, useRemember, useRows, useSession, isDrive } from '../app/session'
-import { Avatar, Dialog, Header, Empty, Pager } from '../ui/common'
+import { Avatar, Dialog, Header, Empty, Pager, RefreshButton } from '../ui/common'
 import { Picture } from '../ui/media'
 import { Card, Continue, Grid, useClips } from './feed'
 function Types({ active, set, types }: { active?: string; set: (type: string) => void; types?: string[] }) {
@@ -34,7 +34,7 @@ function Types({ active, set, types }: { active?: string; set: (type: string) =>
   )
 }
 export function Explore() {
-  const { channels, source, mix, order, setOrder, renew } = useSession(),
+  const { channels, source, mix, order, setOrder } = useSession(),
     location = useLocation()
   const [filter, apply] = useRemember<Filter>(
     'filters',
@@ -62,9 +62,7 @@ export function Explore() {
   return (
     <>
       <Header title="Jelajah">
-        <button aria-label="Muat ulang" className="icon" onClick={() => renew('explore')}>
-          <RefreshCw key={mix.explore} className={mix.explore ? 'spin' : ''} size={20} />
-        </button>
+        <RefreshButton where="explore" />
         <button aria-label="Filter" className="icon" aria-pressed={show} onClick={() => setShow(!show)}>
           <SlidersHorizontal />
         </button>
@@ -227,6 +225,7 @@ export function Profile({ id }: { id: string }) {
   return (
     <>
       <Header title="Profil" back>
+        <RefreshButton />
         <button
           className="icon"
           onClick={() => setList(!list)}
@@ -388,7 +387,9 @@ export function Library() {
   const reel = { filter, count: rows.count, title: 'Koleksi' }
   return (
     <>
-      <Header title="Koleksi" />
+      <Header title="Koleksi">
+        <RefreshButton />
+      </Header>
       <Continue />
       <div className="tabs library">
         {tabs.map(([label, Icon], i) => (

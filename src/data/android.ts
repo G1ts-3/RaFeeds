@@ -10,8 +10,9 @@ export type Connection = {
 /** silent: tanpa dialog. ask: tampilkan izin bila perlu. switch: pilih akun lain. widen: tambah izin baca semua file. file: izin terbatas. */
 export async function connectAndroid(
   mode: 'silent' | 'ask' | 'switch' | 'widen' | 'file',
+  signal?: AbortSignal,
 ): Promise<Connection> {
-  const response = await fetch('/auth/connect?mode=' + mode, { cache: 'no-store' })
+  const response = await fetch('/auth/connect?mode=' + mode, { cache: 'no-store', signal })
   if (!response.ok) return { status: 'error', code: response.status }
   return (await response.json()) as Connection
 }

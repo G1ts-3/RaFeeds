@@ -493,6 +493,70 @@ describe('D03–06 · simulator perubahan', () => {
     expect(lists).toBe(4)
     await closeDB(db, true)
   })
+  it('D08 · izin sebagian tetap menerima unggahan lain dan akses diperiksa ulang otomatis', async () => {
+    const db = await database(scope('parsial'))
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(100000)
+    let lists = 0
+    const api: Reader = {
+      start: async () => 'awal',
+      file: async () => root,
+      metadata: async () => '',
+      list: async () => {
+        lists++
+        return {
+          files:
+            lists === 1
+              ? [file('lama'), { ...file('terbatas'), capabilities: { canDownload: false } }]
+              : [file('lama'), file('terbatas'), file('baru')],
+        }
+      },
+      changes: async (cursor) => ({
+        changes: cursor === 'pertama' ? [{ fileId: 'baru', file: file('baru') }] : [],
+        newStartPageToken: cursor === 'awal' ? 'pertama' : 'lanjut',
+      }),
+    }
+    const run = () => scan(db, api, ['root'], new AbortController().signal, () => {})
+    try {
+      expect((await run()).limited).toBe(true)
+      clock.mockReturnValue(130000)
+      const second = await run()
+      expect(second.nodes.map((n) => n.id).sort()).toEqual(['baru', 'lama', 'root'])
+      expect(second.limited).toBe(true)
+      expect((await run()).limited).toBe(true)
+      expect(lists).toBe(1)
+      clock.mockReturnValue(400000)
+      expect((await run()).limited).toBe(false)
+      expect(lists).toBe(2)
+      expect(await db.get('nodes', 'terbatas')).toBeTruthy()
+    } finally {
+      clock.mockRestore()
+      await closeDB(db, true)
+    }
+  })
+  it('D08 · penanda perubahan yang berulang pulih tanpa perintah bangun ulang', async () => {
+    const db = await database(scope('penanda'))
+    let lists = 0
+    const api: Reader = {
+      start: async () => 'awal',
+      file: async () => root,
+      metadata: async () => '',
+      list: async () => ({ files: ++lists === 1 ? [file('lama')] : [file('lama'), file('baru')] }),
+      changes: async (cursor) =>
+        cursor === 'rusak'
+          ? { changes: [], nextPageToken: 'rusak' }
+          : { changes: [], newStartPageToken: lists === 1 ? 'rusak' : 'sehat' },
+    }
+    const run = () => scan(db, api, ['root'], new AbortController().signal, () => {})
+    try {
+      expect((await run()).cursor).toBe('rusak')
+      expect((await run()).cursor).toBe('sehat')
+      expect(await db.get('nodes', 'baru')).toBeTruthy()
+      expect((await run()).unchanged).toBe(true)
+      expect(lists).toBe(2)
+    } finally {
+      await closeDB(db, true)
+    }
+  })
   it('akar bertumpuk, pindah folder, respons parsial dan pembatalan', async () => {
     const db = await database(scope('multi'))
     const abort = new AbortController()

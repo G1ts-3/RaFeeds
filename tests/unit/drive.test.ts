@@ -170,6 +170,34 @@ it('D01 V02 · Android memakai proxy lokal, sumber otomatis dan video dialirkan'
   }
 })
 
+it('D08 · indeks Android menunggu verifikasi akun sebelum menerima perubahan', async () => {
+  vi.stubGlobal('window', new EventTarget())
+  vi.stubGlobal('location', { origin: 'https://app.test' })
+  const expired = vi.fn()
+  window.addEventListener('rafeeds:expired', expired)
+  let offline = true
+  const fetch = vi.fn(async (url: string | URL) => {
+    if (String(url).startsWith('/auth/connect'))
+      return Response.json({ status: offline ? 'network' : 'ok', wide: true })
+    if (url instanceof URL && url.pathname.endsWith('/about'))
+      return Response.json({ user: { permissionId: 'sim_b' } })
+    throw Error('Permintaan sebelum verifikasi akun selesai')
+  })
+  vi.stubGlobal('fetch', fetch)
+  const s = await drive(null, undefined, undefined, { permissionId: 'sim_a' })
+  try {
+    await expect(s.sync(() => {})).rejects.toThrow('belum terhubung')
+    expect(expired).not.toHaveBeenCalled()
+    offline = false
+    await expect(s.sync(() => {})).rejects.toThrow('Sambungkan lagi')
+    expect(expired).toHaveBeenCalledTimes(1)
+    expect(fetch).toHaveBeenCalledTimes(3)
+    expect(await s.db.get('sync', 'complete')).toBeUndefined()
+  } finally {
+    await s.close(true)
+  }
+})
+
 it('D04 · satu file baru atau terhapus tidak memindai ulang arsip, susunan yang terputus dipulihkan', async () => {
   vi.stubGlobal('window', new EventTarget())
   vi.stubGlobal('location', { origin: 'https://app.test' })
@@ -187,6 +215,7 @@ it('D04 · satu file baru atau terhapus tidak memindai ulang arsip, susunan yang
     changes: object[] = [],
     manual: object[] = []
   vi.stubGlobal('fetch', async (url: URL) => {
+    if (String(url).startsWith('/auth/connect')) return Response.json({ status: 'ok', wide: true })
     const key = url.pathname.split('/').pop()!
     if (key === 'about') return Response.json({ user: { permissionId: 'sim_delta' } })
     if (key === 'startPageToken') return Response.json({ startPageToken: 'start' })

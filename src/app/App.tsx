@@ -32,7 +32,7 @@ import { useRegisterSW } from 'virtual:pwa-register/react'
 import { appName, useSession, isDrive, Live, Session, useBack, warmRows } from './session'
 import type { Source } from '../data/db'
 import { demo } from '../data/demo'
-import { drive, type Account, type Drive } from '../data/drive'
+import { drive, type Account } from '../data/drive'
 import { androidApp, connectAndroid, forgetAndroid, type Connection } from '../data/android'
 import { Feed, Continue, Detail, feedStep, storyLimit } from '../features/feed'
 import { Update } from '../features/update'
@@ -50,7 +50,7 @@ import {
   Track,
   whenStill,
 } from '../ui/swipe'
-import { Logo, Avatar, Dialog, Header, Empty } from '../ui/common'
+import { Logo, Avatar, Dialog, Header, Empty, RefreshButton } from '../ui/common'
 const loadPlayer = () => import('../features/player'),
   loadBrowse = () => import('../features/browse')
 const Player = lazy(loadPlayer)
@@ -76,19 +76,6 @@ function remembered(): Account | undefined {
     return a?.permissionId ? a : undefined
   } catch {
     return undefined
-  }
-}
-/** Mengunci tampilan bila izin sudah dicabut atau akun Google di HP ternyata berbeda. */
-async function check(source: { current?: Source }) {
-  const s = source.current as Drive | undefined
-  try {
-    const result = await connectAndroid('silent')
-    if (s && result.status === 'ok') s.wide = result.wide
-    const denied = ['consent', 'cancelled', 'unregistered'].includes(result.status)
-    if (denied || (result.status === 'ok' && s && !(await s.verify())))
-      if (source.current === s) window.dispatchEvent(new Event('rafeeds:expired'))
-  } catch {
-    // Tanpa jaringan, arsip lokal tetap bisa dilihat.
   }
 }
 interface InstallEvent extends Event {
@@ -200,7 +187,7 @@ function Welcome({
     </main>
   )
 }
-function Privacy() {
+function Privacy({ connected = false }: { connected?: boolean }) {
   if (androidDemo)
     return (
       <main className="standalone">
@@ -220,7 +207,9 @@ function Privacy() {
     )
   return (
     <main className="standalone">
-      <Header title="Privasi dan data" back />
+      <Header title="Privasi dan data" back>
+        {connected && <RefreshButton />}
+      </Header>
       <div className="sheet">
         <h2>Arsip pribadi</h2>
         <p>
@@ -271,7 +260,9 @@ function Preferences() {
     [canInstall, install] = useState(!!installer && !matchMedia('(display-mode: standalone)').matches)
   return (
     <>
-      <Header title="Pengaturan" back />
+      <Header title="Pengaturan" back>
+        <RefreshButton />
+      </Header>
       <div className="sheet settings">
         <h2>{source.name}</h2>
         <small role="status">{saving ? 'Menyimpan…' : 'Tersimpan di perangkat ini'}</small>
@@ -377,7 +368,9 @@ function SourcePage() {
   const { source, sync, busy } = useSession()
   return (
     <>
-      <Header title="Sumber" back />
+      <Header title="Sumber" back>
+        <RefreshButton />
+      </Header>
       {isDrive(source) ? (
         <Sources />
       ) : (
@@ -499,9 +492,13 @@ function Shell() {
   }, [])
   const go = (url: string) => {
     if (path !== url) slideTo(path, url, () => nav(url))
-    else if (url === '/video') nav(url)
-    else if (scrollY > 8) window.scrollTo({ top: 0, behavior: reduced() ? 'auto' : 'smooth' })
-    else if (url !== '/koleksi') renew(url === '/' ? 'feed' : 'explore')
+    else if (url === '/video') {
+      nav(url)
+      void renew()
+    } else if (scrollY > 8) {
+      window.scrollTo({ top: 0, behavior: reduced() ? 'auto' : 'smooth' })
+      void renew()
+    } else void renew(url === '/' ? 'feed' : url === '/jelajah' ? 'explore' : undefined)
   }
   return (
     <div className={full ? 'immersive' : 'shell'}>
@@ -594,10 +591,10 @@ const Page = memo(function Page({ id: view, live }: { id: string; live: boolean 
   }, [source, version, tab, live, mix, order])
   useEffect(() => {
     const el = main.current
-    if (!el || !tab || path === '/video') return
+    if (!el || (full && path !== '/video') || (!tab && !isDrive(source))) return
     let touch: Track | null = null,
       drag: ReturnType<typeof sideDrag> | undefined
-    // Tarik ke bawah dari puncak halaman untuk mengacak ulang.
+    // Tarik dari puncak halaman untuk memeriksa Drive tanpa mengganti menu.
     const where = path === '/' ? 'feed' : path === '/jelajah' ? 'explore' : undefined
     let top = false,
       owned = false
@@ -621,14 +618,16 @@ const Page = memo(function Page({ id: view, live }: { id: string; live: boolean 
     }
     const start = (e: TouchEvent) => {
       drop()
+      // Pemutar mengelola tarikan sendiri. Halaman Video yang masih kosong memakai tarikan biasa.
+      if ((e.target as Element).closest('.viewer,dialog,input,textarea,select')) return
       held = e.target
       held?.addEventListener('touchmove', move as EventListener, passive)
       held?.addEventListener('touchend', end as EventListener, passive)
       held?.addEventListener('touchcancel', end as EventListener, passive)
       touch = e.touches.length > 1 ? null : new Track(e.touches[0].clientX, e.touches[0].clientY)
       // Album dan baris geser memegang arah samping. Tarikan ke bawah tetap milik halaman.
-      owned = ownsSwipe(e.target, el)
-      top = !!where && scrollY <= 0
+      owned = !tab || ownsSwipe(e.target, el)
+      top = (!!where || isDrive(source)) && scrollY <= 0
     }
     const move = (e: TouchEvent) => {
       if (!touch) return
@@ -651,7 +650,7 @@ const Page = memo(function Page({ id: view, live }: { id: string; live: boolean 
         drag = undefined
       } else if (touch?.axis === 'y' && top) {
         tug(0)
-        if (where && scrollY <= 0 && touch.dy > 150 && e.type === 'touchend') fresh.current(where)
+        if (scrollY <= 0 && touch.dy > 150 && e.type === 'touchend') void fresh.current(where)
       }
       touch = null
     }
@@ -660,7 +659,7 @@ const Page = memo(function Page({ id: view, live }: { id: string; live: boolean 
       drop()
       el.removeEventListener('touchstart', start)
     }
-  }, [path, tab, nav])
+  }, [path, tab, nav, full, source])
   useLayoutEffect(() => {
     // Halaman menu tetap terpasang dan posisinya dipulihkan saat ditampilkan lagi.
     if (tab) return
@@ -769,7 +768,6 @@ export default function App() {
   const [restoring, restore] = useState(androidApp || sessionStorage.getItem('mode') === 'demo')
   const [initial, setInitial] = useState<Connection>(),
     [switching, setSwitching] = useState(false)
-  const sourceRef = useRef<Source>(undefined)
   const toast = useRef(0),
     epoch = useRef(0)
   const {
@@ -806,7 +804,6 @@ export default function App() {
         JSON.stringify({ permissionId: s.scope.accountKey.replace('google:', ''), emailAddress: s.name }),
       )
     setSwitching(false)
-    sourceRef.current = s
     setSource(s)
     if (location.pathname === '/mulai') nav('/', { replace: true })
   }
@@ -838,7 +835,6 @@ export default function App() {
         // Arsip terakhir tampil dulu, akun diverifikasi di latar.
         connect(await drive(null, undefined, undefined, cached))
         restore(false)
-        void check(sourceRef)
         return
       } catch {
         localStorage.removeItem('account')
@@ -904,7 +900,7 @@ export default function App() {
           Kamu sedang offline. <button onClick={() => location.reload()}>Coba lagi</button>
         </div>
       )}
-      {loc.pathname === '/privasi' ? (
+      {loc.pathname === '/privasi' && !source ? (
         <Privacy />
       ) : restoring ? (
         androidApp ? (
@@ -912,7 +908,13 @@ export default function App() {
         ) : null
       ) : source ? (
         <Session source={source} leave={leave} notify={notify}>
-          {loc.pathname === '/mulai' ? <Navigate replace to="/" /> : <Shell />}
+          {loc.pathname === '/privasi' ? (
+            <Privacy connected />
+          ) : loc.pathname === '/mulai' ? (
+            <Navigate replace to="/" />
+          ) : (
+            <Shell />
+          )}
         </Session>
       ) : loc.pathname !== '/mulai' ? (
         <Navigate replace to="/mulai" />

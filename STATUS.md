@@ -309,3 +309,29 @@ Versi ini menyatukan perbaikan lokal setelah v0.13.0 di atas, termasuk sinkronis
 ### Belum diuji di perangkat
 
 Pemasangan pembaruan di HP, unggahan Drive asli, izin penyimpanan, penulisan ke Galeri dan notifikasi unduhan di Android belum diuji untuk versi ini.
+
+## Sinkronisasi otomatis di semua menu · 30 Desember 2026 · lokal setelah v0.13.1
+
+- `src/app/session.tsx` dan `src/app/App.tsx` menjalankan pemeriksaan saat sesi siap, saat aplikasi kembali terlihat atau online dan 30 detik setelah pemeriksaan terakhir selesai. Hemat data memakai interval yang sama. Saat aplikasi tersembunyi atau offline, penjadwalan berhenti dan permintaan otomatis dibatalkan. Ketukan saat Drive masih sibuk mendapat satu pemeriksaan susulan. Sinkronisasi manual dan pemulihan indeks tetap tersedia di Pengaturan.
+- `src/data/android.ts`, `src/data/db.ts`, `src/data/drive.ts` dan `src/sync/scan.ts` meneruskan pembatalan ke permintaan Drive, memverifikasi akun sebelum menerima perubahan indeks Android yang tersimpan dan memulihkan penanda yang rusak. Bila sebagian akses terbatas, perubahan file lain tetap dibaca sambil menunggu pemeriksaan ulang izin. Jeda setelah kegagalan berulang bisa mencapai 5 menit.
+- `src/ui/common.tsx`, `src/features/feed.tsx`, `src/features/browse.tsx`, `src/features/player.tsx` dan `src/features/google.tsx` menyatukan tombol muat ulang, memperbarui petunjuk dan menyisipkan klip baru setelah video aktif. Beranda menampilkan tombol postingan baru pada pemeriksaan berkala dan mendahulukan unggahan saat dimuat ulang. Panduan diperbarui di `README.md`, `docs/08-INDEKS.md` dan `docs/14-UJI.md`.
+
+### Pengujian dan reproduksi
+
+- `npm.cmd run typecheck`, `npm.cmd run lint`, `npm.cmd test` dan Prettier pada file TypeScript yang diubah lulus. Sebanyak 51 tes unit lulus, termasuk simulasi akun berbeda, izin parsial dan pemulihan penanda di `tests/unit/drive.test.ts` serta `tests/unit/data.test.ts`.
+- Build demo terisolasi dengan `node node_modules/vite/bin/vite.js build --outDir .tmp/verify-013/sync-final` berhasil. Pada preview lokal, `playwright test --project=chromium --project=webkit` menghasilkan 36 lulus dan 16 dilewati sesuai dukungan browser. Uji album Koleksi di WebKit sempat gagal sekali saat membuka album, lalu lulus pada tiga pengulangan terpisah serta pengujian lengkap terakhir. Penyebab awal belum terkonfirmasi.
+- Untuk mengulang uji sinkronisasi, jalankan `npx.cmd playwright test tests/e2e/sync.spec.ts --project=chromium` dengan preview demo lokal. Tes membangun antarmuka mode Android dengan konfigurasi fiktif, mencegat permintaan jaringan dan mengatur jam simulasi. Keempat skenario lulus. Pemeriksaan perubahan biasa memakai satu pembacaan awal isi folder selama pengujian.
+- Coba buka ulang arsip simulasi dengan file baru, ketuk **Muat ulang** di Beranda, Jelajah, Koleksi dan Video, lalu tarik ke bawah di awal Koleksi atau pada video pertama. Pastikan klip berikutnya tersedia tanpa mengganti aliran yang sedang diputar. Sembunyikan aplikasi selama 95 detik simulasi saat Drive masih menunggu, lalu tampilkan lagi. Tidak ada pemeriksaan selama tersembunyi dan pemeriksaan baru dimulai segera saat terlihat.
+
+### Belum diuji
+
+Pengujian menggunakan media lokal dan Drive fiktif. Perilaku WebView di HP fisik, kecepatan propagasi unggahan Google Drive asli dan proses penghentian aplikasi oleh Android belum diverifikasi.
+
+## Versi 0.13.2 · 30 Desember 2026
+
+Versi ini mengemas perubahan sinkronisasi di atas. Nomor versi diperbarui di `package.json`, `package-lock.json`, `android-app/app/build.gradle` dan `README.md`. Catatan pengguna ada di `CHANGELOG.md`.
+
+- `npm.cmd run build:app` berhasil, termasuk pemeriksaan TypeScript dan Gradle `assembleRelease`. `npm.cmd run lint` dan `npm.cmd test` lulus dengan 51 tes unit.
+- `apksigner verify --verbose --print-certs RaFeeds.apk` memverifikasi tanda tangan APK dan kecocokan sertifikat dengan rilis sebelumnya. `aapt2 dump badging RaFeeds.apk` menunjukkan paket `id.rafeeds`, versi 0.13.2 dan kode 20. Kelima berkas JS/CSS dalam APK identik dengan hasil build Vite Android.
+- Berkas rilis `RaFeeds-v0.13.2-release.apk` berukuran 6.393.227 byte. SHA-256 dari `Get-FileHash RaFeeds.apk` adalah `b30e6eeca45c98df362a129b44eac8d17bdb9517b1231a12fe20adc5e7ee2fe0`. Publikasi menggunakan cabang `rilis` dan tag `v0.13.2` sesuai [panduan pengembangan](docs/PANDUAN.md).
+- Pemasangan pembaruan dari v0.13.1 di HP dan sinkronisasi Drive asli belum diuji.

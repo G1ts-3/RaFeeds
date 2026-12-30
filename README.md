@@ -7,7 +7,7 @@
 <a href="https://github.com/G1ts-3/RaFeeds/releases/latest"><img src="assets/download.gif" alt="Unduh RaFeeds" width="420"></a>
 
 ![Android](https://img.shields.io/badge/ANDROID-8.0%2B-75E2BF?style=flat-square&labelColor=101315)
-![Versi](https://img.shields.io/badge/VERSI-0.13.1-FFC85A?style=flat-square&labelColor=101315)
+![Versi](https://img.shields.io/badge/VERSI-0.13.2-FFC85A?style=flat-square&labelColor=101315)
 ![React](https://img.shields.io/badge/REACT-19%20%2F%20TYPESCRIPT-7CC4FF?style=flat-square&labelColor=101315)
 ![Drive](https://img.shields.io/badge/GOOGLE%20DRIVE-HANYA%20DIBACA-FF9CC8?style=flat-square&labelColor=101315)
 
@@ -90,7 +90,8 @@ Belum punya arsip? Pilih **Coba demo** untuk melihat aplikasinya tanpa akun Goog
 - Foto profil bisa diganti sendiri dari galeri, dan beberapa akun milik orang yang sama bisa digabung.
 
 **⚡ Ringan**
-- Arsip terakhir langsung tampil saat aplikasi dibuka. Selama aplikasi terlihat dan online, RaFeeds memeriksa perubahan Drive setiap 15 detik atau setiap 60 detik dalam mode Hemat data.
+- RaFeeds menampilkan arsip terakhir dan langsung memeriksa Drive saat dibuka. Selama aplikasi terlihat dan online, pemeriksaan berikutnya berjalan setiap 30 detik, termasuk dalam mode Hemat data. Saat kembali dari latar belakang atau tersambung lagi ke internet, pemeriksaan langsung dilanjutkan.
+- Ketuk **Muat ulang** di Beranda, Jelajah, Video atau Koleksi untuk memeriksa Drive saat itu juga. Bisa juga tarik ke bawah dari atas halaman atau dari video pertama. Unggahan baru yang bisa diakses akan masuk otomatis tanpa perlu membuka Pengaturan atau membangun ulang indeks.
 - Geser kiri dan kanan untuk pindah menu. Halaman lama dan baru bergeser bersamaan.
 - Gulir ke bawah: header menghilang dan bilah menu menutup ke kiri menjadi satu ikon. Gulir ke atas atau ketuk ikonnya untuk membukanya lagi.
 - Buka postingan dari Jelajah, Koleksi, atau profil kreator untuk menggulir semuanya seperti TikTok. Video berputar sendiri, album digeser ke samping, dan layar bisa dibuat mendatar atau tegak.

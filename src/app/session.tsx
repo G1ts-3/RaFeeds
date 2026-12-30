@@ -48,15 +48,16 @@ function useArchive({ source, leave, notify }: SessionProps) {
     [channels, setChannels] = useState<Channel[]>([])
   const [ready, setReady] = useState(false),
     [busy, setBusy] = useState(''),
-    [fresh, setFresh] = useState<string[]>([]),
+    [refreshing, setRefreshing] = useState(false),
     [version, setVersion] = useState(0),
     [status, setStatus] = useState<Pick<SyncResult, 'limited' | 'missing' | 'review'>>()
   const syncing = useRef<Promise<void> | null>(null),
+    automatic = useRef<AbortController | null>(null),
     last = useRef(0),
     retry = useRef(0),
     memory = useRef(new Map<string, unknown>())
   const db = source.db
-  const [mix, setMix] = useState({ feed: 0, lead: [] as string[], explore: 0 })
+  const [mix, setMix] = useState({ feed: 0, lead: [] as string[], explore: 0, fresh: [] as string[] })
   const [order, setOrder] = useState<Order>('acak')
   const isEmpty = useRef(true)
   isEmpty.current = !channels.length
@@ -162,7 +163,7 @@ function useArchive({ source, leave, notify }: SessionProps) {
     }
   }
   const runSync = useCallback(
-    async (manual: boolean, rebuild: boolean) => {
+    async (manual: boolean, rebuild: boolean, task?: AbortSignal) => {
       if (!navigator.onLine && isDrive(source)) {
         notify('Kamu sedang offline.')
         return
@@ -172,11 +173,15 @@ function useArchive({ source, leave, notify }: SessionProps) {
       const quiet = !manual && (!empty || last.current > 0)
       if (!quiet) setBusy('Memeriksa pembaruan…')
       try {
-        const result = await source.sync((total) => {
-          if (!quiet) setBusy('Menyusun arsip · ' + total + ' file ditemukan')
-        }, rebuild)
+        const result = await source.sync(
+          (total) => {
+            if (!quiet) setBusy('Menyusun arsip · ' + total + ' file ditemukan')
+          },
+          rebuild,
+          task,
+        )
         if (source.signal.aborted) return
-        retry.current = result.limited ? 300000 : result.missing ? 60000 : 0
+        retry.current = 0
         const { limited, missing, review } = result
         setStatus((old) =>
           old && old.missing === missing && old.limited === limited && old.review === review
@@ -186,12 +191,13 @@ function useArchive({ source, leave, notify }: SessionProps) {
         if (result.changed || result.replaced || manual || !isDrive(source)) {
           await refresh()
           if (source.signal.aborted) return
-          if (empty || rebuild || result.replaced) setFresh([])
+          if (empty || rebuild || result.replaced) setMix((m) => ({ ...m, fresh: [] }))
           else if (result.addedFeed?.length || result.removed?.length) {
             const removed = new Set(result.removed)
-            setFresh((prior) => [
-              ...new Set([...(result.addedFeed ?? []), ...prior.filter((id) => !removed.has(id))]),
-            ])
+            setMix((m) => ({
+              ...m,
+              fresh: [...new Set([...(result.addedFeed ?? []), ...m.fresh.filter((id) => !removed.has(id))])],
+            }))
           }
         }
         if (manual)
@@ -205,7 +211,7 @@ function useArchive({ source, leave, notify }: SessionProps) {
                   : 'Arsip sudah mutakhir.',
           )
       } catch (e) {
-        if (!source.signal.aborted) {
+        if (!source.signal.aborted && !task?.aborted) {
           retry.current = Math.min(300000, Math.max(30000, retry.current * 2))
           await refresh().catch(failure)
           if (!quiet) notify(e instanceof Error ? e.message : 'Gagal menyusun arsip.')
@@ -220,15 +226,18 @@ function useArchive({ source, leave, notify }: SessionProps) {
   const sync = useCallback(
     async (manual = true, rebuild = false) => {
       // Ketukan pengguna bisa datang saat pemeriksaan otomatis sedang menunggu Drive.
-      if (syncing.current && manual) {
-        setBusy('Menunggu pemeriksaan Drive…')
+      if (syncing.current) {
+        if (manual) setBusy('Menunggu pemeriksaan Drive…')
         await syncing.current
       }
-      if (source.signal.aborted) return
-      if (!syncing.current)
-        syncing.current = runSync(manual, rebuild).finally(() => {
+      if (source.signal.aborted || (!manual && isDrive(source) && document.hidden)) return
+      if (!syncing.current) {
+        automatic.current = manual ? null : new AbortController()
+        syncing.current = runSync(manual, rebuild, automatic.current?.signal).finally(() => {
+          automatic.current = null
           syncing.current = null
         })
+      }
       return syncing.current
     },
     [source, runSync],
@@ -236,39 +245,38 @@ function useArchive({ source, leave, notify }: SessionProps) {
   useEffect(() => {
     if (!isDrive(source) || !ready) return
     let timer = 0,
-      resumed = false,
-      stopped = false
-    const interval = prefs.saver ? 60000 : 15000
-    const available = () => !stopped && !source.signal.aborted && !document.hidden && navigator.onLine
-    const schedule = (delay: number) => {
-      clearTimeout(timer)
-      if (available()) timer = window.setTimeout(check, delay)
-    }
-    const check = async () => {
-      if (!available()) return
-      if (syncing.current) return schedule(2000)
-      resumed = false
-      await sync(false)
-      // Bila jaringan pulih saat permintaan lama masih berjalan, segera cek lagi setelah selesai.
-      schedule(resumed ? 2000 : Math.max(interval, retry.current))
-    }
-    // Satukan peristiwa online dan kembali ke aplikasi yang terjadi hampir bersamaan.
+      generation = 0
+    const available = () => !source.signal.aborted && !document.hidden && navigator.onLine
+    const remaining = () => last.current + Math.max(30000, retry.current) - Date.now()
     const resume = () => {
-      resumed = available()
-      schedule(Math.max(0, last.current + 2000 - Date.now()))
+      clearTimeout(timer)
+      const current = ++generation
+      if (!available()) {
+        automatic.current?.abort()
+        return
+      }
+      const check = async (immediate = false) => {
+        if (current !== generation || !available()) return
+        if (immediate) await sync(false)
+        else if (remaining() <= 0) await (syncing.current ?? sync(false))
+        // Muat ulang dari menu juga memulai lagi hitungan 30 detik.
+        if (current === generation && available()) timer = window.setTimeout(check, Math.max(0, remaining()))
+      }
+      timer = window.setTimeout(() => void check(true), 0)
     }
-    schedule(last.current ? interval : isEmpty.current ? 0 : 1500)
+    resume()
     document.addEventListener('visibilitychange', resume)
     window.addEventListener('online', resume)
     window.addEventListener('offline', resume)
     return () => {
-      stopped = true
+      generation++
       clearTimeout(timer)
+      automatic.current?.abort()
       document.removeEventListener('visibilitychange', resume)
       window.removeEventListener('online', resume)
       window.removeEventListener('offline', resume)
     }
-  }, [source, ready, sync, prefs.saver])
+  }, [source, ready, sync])
   useEffect(() => {
     document.documentElement.dataset.theme = prefs.theme
     const mq = matchMedia('(prefers-color-scheme: dark)')
@@ -329,7 +337,8 @@ function useArchive({ source, leave, notify }: SessionProps) {
     channels,
     ready,
     busy,
-    fresh: fresh.length,
+    fresh: mix.fresh.length,
+    refreshing,
     status,
     sync,
     refresh,
@@ -337,18 +346,24 @@ function useArchive({ source, leave, notify }: SessionProps) {
     mix,
     order,
     setOrder,
-    /** Mengacak ulang halaman, lalu memeriksa Drive di latar. */
-    renew: (where: 'feed' | 'explore') => {
-      setMix((m) => ({ ...m, [where]: m[where] + 1, lead: where === 'feed' ? fresh : m.lead }))
-      if (where === 'feed') setFresh([])
-      window.scrollTo(0, 0)
-      void sync(false)
+    /** Semua menu memeriksa sumber yang sama. Hanya Beranda dan Jelajah yang diacak. */
+    renew: async (where?: 'feed' | 'explore') => {
+      if (!where && !isDrive(source)) return
+      if (where) window.scrollTo(0, 0)
+      if (where === 'explore') setMix((m) => ({ ...m, explore: m.explore + 1 }))
+      setRefreshing(true)
+      try {
+        await sync(false)
+        if (where === 'feed' && !source.signal.aborted)
+          setMix((m) => ({ ...m, feed: m.feed + 1, lead: m.fresh, fresh: [] }))
+      } finally {
+        setRefreshing(false)
+      }
     },
     clearHistory,
     showNew: () => {
       // Yang baru tampil paling atas, sisanya diacak.
-      setMix((m) => ({ ...m, feed: m.feed + 1, lead: fresh }))
-      setFresh([])
+      setMix((m) => ({ ...m, feed: m.feed + 1, lead: m.fresh, fresh: [] }))
       window.scrollTo(0, 0)
     },
   }

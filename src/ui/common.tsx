@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { ArrowLeft, X } from 'lucide-react'
+import { ArrowLeft, RefreshCw, X } from 'lucide-react'
 import { Link } from 'react-router'
-import { appName, useBack } from '../app/session'
+import { appName, isDrive, useBack, useSession } from '../app/session'
 import brand from '../app/brand.json'
 import type { Channel } from '../domain/model'
 import { useAvatar } from './media'
@@ -43,6 +43,26 @@ export function Avatar({ c, size = 38 }: { c: Channel; size?: number }) {
     >
       {c.name.slice(0, 2).toUpperCase()}
     </span>
+  )
+}
+export function RefreshButton({ where }: { where?: 'feed' | 'explore' }) {
+  const { source, busy, refreshing, renew, mix } = useSession()
+  if (!where && !isDrive(source)) return null
+  const stamp = where ? mix[where] : 0
+  return (
+    <button
+      className="icon"
+      aria-label="Muat ulang"
+      aria-busy={refreshing}
+      disabled={!!busy || refreshing}
+      onClick={() => void renew(where)}
+    >
+      <RefreshCw
+        key={stamp}
+        className={refreshing ? 'motion-safe:animate-spin' : stamp ? 'spin' : ''}
+        size={20}
+      />
+    </button>
   )
 }
 export function Header({

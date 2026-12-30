@@ -203,13 +203,14 @@ export function Sources() {
       <h2>{s.name}</h2>
       {s.roots.length ? (
         <p>
-          Folder RaKeepsake di akun ini dibaca otomatis. {count} postingan dari {channels.length} kanal.
+          RaFeeds memeriksa folder RaKeepsake saat dibuka dan setiap 30 detik selama aplikasi terlihat dan
+          online. {count} postingan dari {channels.length} kanal.
         </p>
       ) : (
         !busy && (
           <p>
             Folder RaKeepsake belum terlihat di akun ini. Pastikan akunnya sama dengan yang dipakai RaKeepsake
-            dan sudah ada unggahan, lalu sinkronkan lagi.
+            dan sudah ada unggahan. RaFeeds akan memeriksa lagi secara otomatis.
           </p>
         )
       )}
@@ -229,7 +230,9 @@ export function Sources() {
       <button className="action" disabled={!!busy} onClick={() => leave(false, 'switch')}>
         Ganti akun Google
       </button>
-      {status?.limited && <p>Beberapa file belum bisa dibaca. Coba bangun ulang indeks lokal.</p>}
+      {status?.limited && (
+        <p>Beberapa file belum bisa dibaca. RaFeeds akan memeriksa ulang aksesnya secara otomatis.</p>
+      )}
       {!wide && (
         <p>
           File yang kamu unggah sendiri lewat aplikasi atau situs Drive belum bisa dibaca. Google hanya

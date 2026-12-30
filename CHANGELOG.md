@@ -1,5 +1,16 @@
 # Catatan perubahan
 
+## v0.13.2
+
+### Sinkronisasi Google Drive
+- RaFeeds langsung memeriksa unggahan baru saat dibuka, kembali ke layar, atau tersambung lagi ke internet. Selama aplikasi terlihat dan online, pemeriksaan berjalan setiap 30 detik, termasuk dalam mode Hemat data. Pemeriksaan otomatis berhenti saat aplikasi masuk latar belakang.
+- Ketuk **Muat ulang** di Beranda, Jelajah, Video, atau Koleksi untuk langsung memeriksa Drive. Kamu juga bisa menarik ke bawah dari atas halaman atau dari video pertama.
+- Muat ulang Beranda untuk melihat unggahan terbaru di atas. Saat kamu menonton di menu Video, klip baru masuk setelah video yang sedang diputar.
+
+### Diperbaiki
+- Jika unggahan masuk saat Drive masih merespons, ketukan **Muat ulang** akan memeriksa lagi setelah permintaan pertama selesai.
+- RaFeeds bisa memulihkan penanda perubahan yang rusak secara otomatis. Bila sebagian file belum bisa dibaca, unggahan lain tetap diperiksa tanpa perlu membangun ulang indeks lewat Pengaturan.
+
 ## v0.13.1
 
 ### Diubah

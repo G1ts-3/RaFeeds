@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -37,7 +38,8 @@ import {
   type Post,
 } from '../domain/model'
 import { useCore, useLive, useMark, usePost, useSession, useBack, useRows, useRemember } from '../app/session'
-import { Avatar, Empty, Header, Dialog } from '../ui/common'
+import { Avatar, Empty, Header, Dialog, RefreshButton } from '../ui/common'
+import { clipIds } from '../data/db'
 import { Picture, useMedia, MediaError } from '../ui/media'
 import { playbackError } from '../media/stream'
 import { Actions, Author, inReel, storyLimit, type Reel } from './feed'
@@ -116,7 +118,9 @@ function Live({ p, from }: { p: Post; from?: number }) {
   }
   return (
     <div className={'liveView' + (clean ? ' clean' : '')}>
-      <Header title={p.kind === 'live' ? 'Live Replay' : 'Video'} back />
+      <Header title={p.kind === 'live' ? 'Live Replay' : 'Video'} back>
+        <RefreshButton />
+      </Header>
       <div className="liveMedia">
         {error || failed ? (
           <MediaError a={a} error={error || failed} />
@@ -518,6 +522,7 @@ function Slide({
               </button>
             ) : (
               <div className="flex ml-auto">
+                {active && !title && <RefreshButton />}
                 <button className="icon" aria-label="Tampilan bersih" onClick={tidy}>
                   <EyeOff />
                 </button>
@@ -668,6 +673,7 @@ function Deck({
     side = useRef<Pick<ReturnType<typeof sideDrag>, 'move' | 'end'> | null>(null),
     wheel = useRef(0)
   const axis = story ? 'X' : 'Y'
+  const { renew } = useSession()
   // Tanpa ini Chrome menganggap layar masih meluncur setelah geseran cepat dan menelan ketukan berikutnya.
   useEffect(() => {
     const el = root.current!
@@ -694,6 +700,7 @@ function Deck({
     track.current!.style.transition = ''
     track.current!.style.transform = at()
     if (t.axis !== axis.toLowerCase()) return
+    if (!story && !album && !clean && index === 0 && d > 150 && e.type === 'touchend') void renew()
     if (Math.abs(d) < size * 0.16 && !(Math.abs(t.speed) > 0.35 && t.speed * d > 0)) return
     if (to >= 0 && to < count) select(to)
     else if (story) leave()
@@ -773,19 +780,7 @@ function Panel({
   }, [active, loading, post, skip])
   return post ? children(post) : null
 }
-function Playlist({
-  ids,
-  story,
-  first = 0,
-  from = 0,
-  days,
-  more,
-  loaded = 0,
-  slide = 0,
-  clips,
-  title,
-  own,
-}: {
+type PlaylistProps = {
   ids: string[]
   title?: string
   own?: boolean
@@ -799,9 +794,29 @@ function Playlist({
   slide?: number
   clips?: boolean
   more?: () => void
+}
+function Playlist(props: PlaylistProps) {
+  const position = useRemember('index', props.first ?? 0)
+  return <Queue {...props} position={position} />
+}
+function Queue({
+  ids,
+  story,
+  first = 0,
+  from = 0,
+  days,
+  more,
+  loaded = 0,
+  slide = 0,
+  clips,
+  title,
+  own,
+  position,
+}: PlaylistProps & {
+  position: readonly [number, (index: number) => void]
 }) {
   const back = useBack(),
-    [index, setIndex] = useRemember('index', first),
+    [index, setIndex] = position,
     [clean, setClean] = useState(false),
     [fill, setFill] = useState(false),
     muted = useMuted()
@@ -842,7 +857,7 @@ function Playlist({
       album={title ? album : undefined}
       clean={clean}
       render={(i, active) => (
-        <Panel id={ids[i]} active={active} skip={next}>
+        <Panel key={ids[i]} id={ids[i]} active={active} skip={next}>
           {(p) => (
             <Slide
               p={p}
@@ -876,6 +891,7 @@ function Playlist({
 const nothing = (back: () => void) => (
   <Empty>
     Belum ada video atau Story di sini.
+    <RefreshButton />
     <button className="action" onClick={back}>
       Kembali
     </button>
@@ -886,31 +902,52 @@ function Clips({ first, from }: { first?: string; from?: number }) {
     back = useBack()
   // Tersimpan per kunjungan: kembali dari profil melanjutkan, membuka menu Video lagi mengacak ulang.
   const [ids, setIds] = useRemember<string[] | undefined>('queue', undefined)
-  const empty = !ids?.length
-  const set = useRef(setIds)
-  set.current = setIds
+  const position = useRemember('index', 0)
+  const update = useEffectEvent((order: string[]) => {
+    const [index, setIndex] = position
+    if (!ids?.length) {
+      const list = first && order.includes(first) ? [first, ...order.filter((id) => id !== first)] : order
+      setIds(list)
+      if (!prefs.saver) void prepare(source, list.slice(0, 2)).catch(() => {})
+      return
+    }
+    // Sisipkan video baru setelah yang sedang ditonton, tanpa mengacak video yang tersisa.
+    const valid = new Set(order),
+      known = new Set(ids)
+    const added = order.filter((id) => !known.has(id))
+    if (!added.length && valid.size === known.size) return
+    const before = ids.slice(0, index).filter((id) => valid.has(id))
+    const current = valid.has(ids[index]) ? [ids[index]] : []
+    const after = ids.slice(index + 1).filter((id) => valid.has(id))
+    const queue = [...before, ...current, ...added, ...after]
+    setIndex(Math.max(0, Math.min(queue.length - 1, before.length)))
+    setIds(queue)
+  })
+  const hasQueue = useEffectEvent(() => !!ids?.length)
   useEffect(() => {
-    if (!empty) return
     let live = true
-    nextQueue(source, true)
+    const job = hasQueue() ? clipIds(source.db) : nextQueue(source, true)
+    job
       .then((order) => {
-        if (!live) return
-        const list = first && order.includes(first) ? [first, ...order.filter((id) => id !== first)] : order
-        set.current(list)
-        // Halaman ini disiapkan sebelum dibuka, jadi video pembukanya ikut disiapkan.
-        if (!prefs.saver) void prepare(source, list.slice(0, 2)).catch(() => {})
+        if (live) update(order)
       })
-      .catch(() => live && set.current([]))
+      .catch(() => {
+        if (live && !hasQueue()) update([])
+      })
     return () => {
       live = false
     }
-  }, [source, version, empty, first, prefs.saver])
+  }, [source, version, first])
   const more = useCallback(() => {
     if (!ids || new Set(ids).size < 2) return
-    set.current([...ids, ...shuffle([...new Set(ids)], ids.at(-1))])
-  }, [ids])
+    setIds([...ids, ...shuffle([...new Set(ids)], ids.at(-1))])
+  }, [ids, setIds])
   if (!ids) return null
-  return ids.length ? <Playlist ids={ids} story={false} more={more} from={from} /> : nothing(back)
+  return ids.length ? (
+    <Queue ids={ids} position={position} story={false} more={more} from={from} />
+  ) : (
+    nothing(back)
+  )
 }
 /** Postingan satu profil atau hasil Jelajah, digulir seperti TikTok dengan urutan yang sama seperti di grid. */
 function ReelPlayer({ id, reel, from, slide }: { id: string; reel?: Reel; from?: number; slide?: number }) {

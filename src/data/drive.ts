@@ -10,6 +10,7 @@ import {
   type RouteMap,
 } from '../domain/importer'
 import { closeDB, database, replacePosts, type Source } from './db'
+import { connectAndroid } from './android'
 import { ApiError, scan, type Reader } from '../sync/scan'
 import { boundedBytes, byteCount, maxMedia, sniff, validateRange } from '../media/limits'
 import { remuxed, wrapped } from '../media/stream'
@@ -53,6 +54,7 @@ export function apiClient(token: string | null, signal: AbortSignal, expires: nu
           ...(range ? { Range: range } : {}),
         },
       }).catch(() => {
+        combined.throwIfAborted()
         throw Error('Drive tidak terjangkau. Periksa koneksi dan konfigurasi akses.')
       })
       if (response.ok) return response
@@ -64,7 +66,21 @@ export function apiClient(token: string | null, signal: AbortSignal, expires: nu
         const delay = retry
           ? Number(retry) * 1000 || Date.parse(retry) - Date.now()
           : 500 * 2 ** n + Math.random() * 300
-        await new Promise((res) => setTimeout(res, Math.max(0, delay)))
+        await new Promise<void>((resolve, reject) => {
+          combined.throwIfAborted()
+          const stop = () => {
+            clearTimeout(timer)
+            reject(combined.reason)
+          }
+          const timer = setTimeout(
+            () => {
+              combined.removeEventListener('abort', stop)
+              resolve()
+            },
+            Math.max(0, delay),
+          )
+          combined.addEventListener('abort', stop, { once: true })
+        })
         continue
       }
       throw new ApiError(
@@ -131,7 +147,7 @@ export interface Drive extends Source {
   /** Android: izin baca mencakup semua file. Undefined berarti belum diketahui. */
   wide?: boolean
   select: (ids: string[]) => Promise<void>
-  discover: () => Promise<string[]>
+  discover: (abort?: AbortSignal) => Promise<string[]>
   pick: () => Promise<string[]>
   probe: (a: Asset, signal: AbortSignal) => Promise<void>
   /** Memastikan akun yang aktif masih sama dengan indeks yang sedang tampil. */
@@ -153,7 +169,9 @@ export async function drive(
 ): Promise<Drive> {
   const controller = new AbortController(),
     signal = controller.signal
-  const { api, request, about } = apiClient(token, signal, Date.now() + seconds * 1000)
+  const expires = Date.now() + seconds * 1000
+  const client = apiClient(token, signal, expires)
+  const { api, request, about } = client
   const user = cached ?? (await about())
   if (!user?.permissionId || !validId.test(user.permissionId))
     throw Error('Identitas Google tidak dapat diverifikasi.')
@@ -174,7 +192,8 @@ export async function drive(
     activeCursor: string | undefined,
     revision = 0,
     located = false,
-    pending = false
+    pending = false,
+    verifyCached = !!cached && token === null
   async function authorize(id: string, version?: string) {
     signal.throwIfAborted()
     const row = active.get(id)
@@ -205,18 +224,35 @@ export async function drive(
     return f
   }
   /** Folder RaKeepsake milik akun menjadi sumber tanpa pemilihan manual. */
-  async function locate() {
+  async function locate(task: AbortSignal) {
     if (located) return
     try {
-      const found = await src.discover()
+      const found = await src.discover(task)
+      task.throwIfAborted()
       if (!found.length) return
       if (JSON.stringify([...found].sort()) !== JSON.stringify([...src.roots].sort())) await src.select(found)
       located = true
     } catch (e) {
-      if (signal.aborted || !src.roots.length) throw e
+      if (task.aborted || !src.roots.length) throw e
     }
   }
-  async function sync(progress: (n: number) => void, rebuild = false) {
+  async function sync(progress: (n: number) => void, rebuild = false, task: AbortSignal) {
+    const reader = task === signal ? client : apiClient(token, task, expires)
+    // Indeks lokal boleh tampil segera, tetapi perubahan baru harus berasal dari akun yang sama.
+    if (verifyCached) {
+      const result = await connectAndroid('silent', task)
+      if (
+        ['consent', 'cancelled', 'unregistered'].includes(result.status) ||
+        (result.status === 'ok' && (await reader.about())?.permissionId !== user?.permissionId)
+      ) {
+        task.throwIfAborted()
+        window.dispatchEvent(new Event('rafeeds:expired'))
+        throw Error('Sambungkan lagi untuk melanjutkan.')
+      }
+      if (result.status !== 'ok') throw Error('Drive belum terhubung. Coba lagi nanti.')
+      src.wide = result.wide
+      verifyCached = false
+    }
     // Catatan perubahan Drive tidak menyebut file lama yang baru boleh dibaca, jadi semuanya dibaca ulang.
     const wide = src.wide,
       shifted = wide !== undefined && wide !== !!(await db.get('sync', 'wide'))
@@ -228,10 +264,10 @@ export async function drive(
     // File yang dulu dilewati karena tipenya tidak tercatat, jadi foldernya dibaca ulang sekali.
     if (stale && (await db.get('sync', 'complete'))) rebuild = true
     const before = revision
-    await locate()
+    await locate(task)
     const current = revision
     if (!src.roots.length) return { added: 0, missing: true }
-    const result = await scan(db, api, src.roots, signal, progress, rebuild, {
+    const result = await scan(db, reader.api, src.roots, task, progress, rebuild, {
       cursor: activeCursor,
       rows: active,
     })
@@ -247,7 +283,7 @@ export async function drive(
       const changed = !pending && !result.reused
       pending = false
       activeCursor = result.cursor
-      return { added: 0, review: src.review.length, changed }
+      return { added: 0, review: src.review.length, changed, limited: result.limited }
     }
     // Bila penyusunan terputus, baca ulang indeks yang sudah ditulis scan pada percobaan berikutnya.
     activeCursor = undefined
@@ -274,20 +310,24 @@ export async function drive(
     review: [],
     name: user.emailAddress || user.displayName || 'Akun Google',
     pick: async () => (token === null ? [] : picker(token)),
-    discover: async () => {
+    discover: async (abort) => {
       signal.throwIfAborted()
       const found: FileRow[] = []
       let pageToken: string | undefined
       for (let i = 0; i < 5; i++) {
         const res = (await (
-          await request('files', {
-            // Folder bernama sama yang dibagikan orang lain bukan sumber.
-            q: "name='RaKeepsake' and mimeType='" + folder + "' and 'me' in owners and trashed=false",
-            spaces: 'drive',
-            pageSize: '100',
-            fields: 'nextPageToken,files(' + fields + ')',
-            ...(pageToken ? { pageToken } : {}),
-          })
+          await request(
+            'files',
+            {
+              // Folder bernama sama yang dibagikan orang lain bukan sumber.
+              q: "name='RaKeepsake' and mimeType='" + folder + "' and 'me' in owners and trashed=false",
+              spaces: 'drive',
+              pageSize: '100',
+              fields: 'nextPageToken,files(' + fields + ')',
+              ...(pageToken ? { pageToken } : {}),
+            },
+            abort,
+          )
         ).json()) as { files?: FileRow[]; nextPageToken?: string }
         for (const f of res.files ?? []) if (!f.driveId && !f.trashed && f.mimeType === folder) found.push(f)
         const rk = found.filter((f) => f.name.trim().toLowerCase() === 'rakeepsake')
@@ -311,10 +351,11 @@ export async function drive(
       await db.put('sync', src.roots, 'roots')
       await replacePosts(db, [])
     },
-    sync: async (progress, rebuild) =>
-      navigator.locks
-        ? navigator.locks.request('rafeeds-index', { signal }, () => sync(progress, rebuild))
-        : sync(progress, rebuild),
+    sync: async (progress, rebuild, abort) => {
+      const task = abort ? AbortSignal.any([signal, abort]) : signal
+      const run = () => sync(progress, rebuild, task)
+      return navigator.locks ? navigator.locks.request('rafeeds-index', { signal: task }, run) : run()
+    },
     open: async (a, abort, preview, width = 1080) => {
       if (token === null) {
         // Drive memeriksa izin pada setiap permintaan. Struktur folder diperiksa ulang saat sinkronisasi.
@@ -425,8 +466,7 @@ export async function drive(
       await closeDB(db, erase)
     },
   }
-  // Never restore previously indexed media until identity and source access are verified again.
-  // The Android app is the exception: its private index opens at once and verify() locks it on a mismatch.
+  // Di Android indeks privat bisa ditampilkan selama pemeriksaan akun pada sinkronisasi pertama.
   if (cached) {
     pending = true
     src.review = ((await db.get('sync', 'review')) as string[]) ?? []

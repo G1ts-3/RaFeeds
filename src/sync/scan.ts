@@ -65,7 +65,7 @@ export async function scan(
 ) {
   const fingerprint = JSON.stringify([...new Set(roots)].sort())
   const saved = (await db.get('sync', 'complete')) as
-    { fingerprint: string; cursor: string; limited: boolean } | undefined
+    { fingerprint: string; cursor: string; limited: boolean; retryAt?: number } | undefined
   const resume = (await db.get('sync', 'pending')) as Checkpoint | undefined
   const selected = new Set(roots)
   async function delta(cursor: string, rows: ReadonlyMap<string, NodeRow>) {
@@ -110,7 +110,8 @@ export async function scan(
         return { dirty, structural, patch, cursor: response.newStartPageToken }
       else break
     }
-    throw Error('Penanda perubahan tidak valid. Bangun ulang indeks.')
+    // Penanda yang hilang atau berulang dipulihkan seperti penanda kedaluwarsa dari Drive.
+    throw new ApiError(410, 'Penanda perubahan tidak valid.')
   }
   /** Memperbarui file yang berubah saja. False berarti hasilnya tidak pasti dan perlu pemindaian penuh. */
   async function merge(patch: Map<string, FileRow | null>, rows: Map<string, NodeRow>) {
@@ -147,12 +148,19 @@ export async function scan(
       if (node) void tx.objectStore('nodes').put(node, id)
       else void tx.objectStore('nodes').delete(id)
     }
-    void tx.objectStore('sync').put({ fingerprint, cursor, limited: false }, 'complete')
+    void tx.objectStore('sync').put({ ...saved, cursor }, 'complete')
     void tx.objectStore('sync').delete('built')
     await tx.done
-    return { nodes: [...rows.values()], cursor, limited: false, unchanged: false as const }
+    return { nodes: [...rows.values()], cursor, limited: !!saved?.limited, unchanged: false as const }
   }
-  if (!rebuild && !resume && saved?.fingerprint === fingerprint && !saved.limited) {
+  // Selama menunggu izin diperiksa ulang, tetap ikuti perubahan pada file yang bisa dibaca.
+  if (
+    !rebuild &&
+    !resume &&
+    saved?.fingerprint === fingerprint &&
+    saved.cursor &&
+    (!saved.limited || (saved.retryAt ?? 0) > Date.now())
+  ) {
     // Pakai indeks sesi ini hanya bila sesuai dengan checkpoint yang tersimpan.
     const current =
       snapshot?.cursor && snapshot.cursor === saved.cursor
@@ -169,7 +177,7 @@ export async function scan(
             return [...current.values()]
           },
           cursor: change.cursor,
-          limited: false,
+          limited: saved.limited,
           unchanged: true as const,
           reused: current === snapshot?.rows,
         }
@@ -282,7 +290,15 @@ export async function scan(
       nodes = tx.objectStore('nodes')
     await nodes.clear()
     for (const n of rows.values()) void nodes.put(n, n.id)
-    void sync.put({ fingerprint, cursor: change.cursor, limited: state.limited }, 'complete')
+    void sync.put(
+      {
+        fingerprint,
+        cursor: change.cursor,
+        limited: state.limited,
+        retryAt: state.limited ? Date.now() + 300000 : undefined,
+      },
+      'complete',
+    )
     void sync.delete('pending')
     void sync.delete('built')
     void sync.delete(IDBKeyRange.bound(prefix, prefix + '\uffff'))

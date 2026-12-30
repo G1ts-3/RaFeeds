@@ -12,7 +12,6 @@ import {
   Layers,
   ExternalLink,
   Radio,
-  RefreshCw,
   UserRound,
   ArrowUp,
   Filter,
@@ -44,7 +43,7 @@ import {
   isDrive,
   type Mix,
 } from '../app/session'
-import { Avatar, Dialog, Empty, Header, Logo, Pager } from '../ui/common'
+import { Avatar, Dialog, Empty, Header, Logo, Pager, RefreshButton } from '../ui/common'
 import { Picture, useMedia, useVisible } from '../ui/media'
 import { reduced, useArrived } from '../ui/swipe'
 import { prepareAfter, setMuted, trackFocus, useMuted } from '../ui/focus'
@@ -543,9 +542,7 @@ export function Feed() {
           </button>
         )}
         <div className="flex items-center ml-auto">
-          <button className="icon" aria-label="Muat ulang" onClick={() => renew('feed')} disabled={!!busy}>
-            <RefreshCw key={mix.feed} className={mix.feed ? 'spin' : ''} size={20} />
-          </button>
+          <RefreshButton where="feed" />
           <Link className="account icon" aria-label="Pengaturan akun" to="/pengaturan">
             {source.photo && !broken ? (
               <img
@@ -604,7 +601,9 @@ export function Detail({ id }: { id: string }) {
       }}
     >
       <section role="dialog" aria-modal="true" aria-label="Postingan">
-        <Header title="Postingan" back />
+        <Header title="Postingan" back>
+          <RefreshButton />
+        </Header>
         {post ? <Card p={post} detail /> : !loading && <Empty />}
       </section>
     </div>
