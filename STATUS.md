@@ -335,3 +335,25 @@ Versi ini mengemas perubahan sinkronisasi di atas. Nomor versi diperbarui di `pa
 - `apksigner verify --verbose --print-certs RaFeeds.apk` memverifikasi tanda tangan APK dan kecocokan sertifikat dengan rilis sebelumnya. `aapt2 dump badging RaFeeds.apk` menunjukkan paket `id.rafeeds`, versi 0.13.2 dan kode 20. Kelima berkas JS/CSS dalam APK identik dengan hasil build Vite Android.
 - Berkas rilis `RaFeeds-v0.13.2-release.apk` berukuran 6.393.227 byte. SHA-256 dari `Get-FileHash RaFeeds.apk` adalah `b30e6eeca45c98df362a129b44eac8d17bdb9517b1231a12fe20adc5e7ee2fe0`. Publikasi menggunakan cabang `rilis` dan tag `v0.13.2` sesuai [panduan pengembangan](docs/PANDUAN.md).
 - Pemasangan pembaruan dari v0.13.1 di HP dan sinkronisasi Drive asli belum diuji.
+
+## Versi 0.14.0 · 1 Januari 2027
+
+Mengganti logo resmi dengan identitas simbol **a** berekor bookmark serta wordmark **rafeeds.** bertitik mint, dan menambahkan animasi pembuka saat aplikasi pertama kali dibuka sesuai acuan paket merek dan video peluncuran pemilik.
+
+### Perubahan utama
+
+- `src/app/brand.json`, `public/icons/*`, `android-app/app/src/main/res/mipmap-xxxhdpi/rafeeds.png`, `android-app/app/src/main/res/values/colors.xml`, `index.html`, `scripts/art.mjs` dan [desain](docs/03-DESAIN.md): mengganti ikon aplikasi Web/PWA dan Android, warna dasar `#101416`, serta geometri simbol di konfigurasi merek.
+- `src/ui/brand.tsx`, `src/ui/common.tsx`, `src/app/App.tsx` dan `src/style.css`: mengganti komponen `Logo` memakai SVG wordmark penuh untuk halaman awal, header HP dan bilah samping lebar, serta ikon simbol `a` untuk bilah sempit tablet (`600–959 px`). Menambahkan komponen `LaunchSplash` dengan animasi CSS/SVG murni tanpa elemen `<video>` (~1,2 detik animasi pembuka + crossfade 0,24 detik), menghormati tema Terang/Gelap dan `prefers-reduced-motion: reduce`, dan hanya berjalan sekali saat aplikasi pertama dibuka.
+- `package.json`, `package-lock.json`, `android-app/app/build.gradle`, `README.md` dan `CHANGELOG.md`: menaikkan versi ke `0.14.0` (`versionCode` 21).
+
+### Verifikasi dan cara mengulang
+
+- `npx.cmd prettier --check` pada berkas yang diubah, `npm.cmd run lint`, `npm.cmd run typecheck` dan `npm.cmd run build` lulus. `npm.cmd test` lulus 51 dari 51 uji unit (4 berkas).
+- Pengujian tampilan visual dilakukan dari tangkapan layar Chromium pada build demo terisolasi `.tmp/verify-014` (`envFile: false`) untuk fase animasi pembuka (tema gelap & terang, proporsi simbol awal ~23% lebar layar dan wordmark ~54%), halaman Mulai, Beranda 320 px/390 px, rail tablet 768 px dan desktop 1280 px.
+- Uji E2E Playwright (`tests/e2e/demo.spec.ts` termasuk skenario baru `Logo baru dan animasi pembuka hanya berjalan saat pertama buka`, `tests/e2e/sync.spec.ts` dan `tests/e2e/touch.spec.ts`) pada build demo terisolasi `.tmp/verify-014`: 26 lulus + 1 gagal (`F07` saat eksekusi berurutan pertama karena riwayat belum kosong pada poll akhir, lalu `F07` lulus saat dijalankan ulang tersendiri `2,1s`) di Chromium (`workers=1`); `P03` dan `Logo baru` juga lulus di WebKit. Pada uji paralel sebelumnya (`workers=2`), `V03` di WebKit tidak terpicu error media lewat `page.route` karena pemutar WebKit Windows tetap memutar MP4 lokal.
+- `npm.cmd run build:app` berhasil membangun `RaFeeds.apk` rilis. `apksigner verify --verbose --print-certs RaFeeds.apk` memverifikasi SHA-1 `39970dbc1d1a95099a6d34911fb4f6f690c35d25`. `aapt2 dump badging RaFeeds.apk` menampilkan `id.rafeeds`, `versionCode='21'`, `versionName='0.14.0'`.
+- Berkas rilis `RaFeeds-v0.14.0-release.apk` berukuran 6.406.203 byte dengan SHA-256 `6a27166b1fbda6b2d5828cab5153e140cb0cf134469533b76daa4207b165def5`.
+
+### Belum diuji
+
+Tidak ada perangkat Android terhubung via ADB (`adb devices` kosong), sehingga pemasangan APK `v0.14.0` dan animasi pembuka langsung di WebView HP fisik serta pembaruan in-app dari `v0.13.2` belum diuji secara langsung.

@@ -1,24 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { ArrowLeft, RefreshCw, X } from 'lucide-react'
 import { Link } from 'react-router'
-import { appName, isDrive, useBack, useSession } from '../app/session'
-import brand from '../app/brand.json'
+import { isDrive, useBack, useSession } from '../app/session'
 import type { Channel } from '../domain/model'
 import { useAvatar } from './media'
-export function Logo() {
-  return (
-    <span className="brand">
-      <svg width="34" height="34" viewBox="0 0 32 32" aria-hidden="true">
-        <rect width="32" height="32" rx="9" fill={brand.base} />
-        <g transform="translate(4,4)">
-          <path d={brand.mark} stroke="white" strokeWidth="2.6" strokeLinecap="round" fill="none" />
-          <circle cx="12" cy="12" r="3.7" fill={brand.accent} />
-        </g>
-      </svg>
-      <span>{appName}</span>
-    </span>
-  )
-}
+export { Logo } from './brand'
 function avatarHue(s: string) {
   let h = 0
   for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 360

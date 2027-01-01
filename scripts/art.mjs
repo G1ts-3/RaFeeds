@@ -1,13 +1,13 @@
 import { Buffer } from 'node:buffer'
 import sharp from 'sharp'
 import brand from '../src/app/brand.json' with { type: 'json' }
-for (const [file, size, scale] of [
-  ['app-192', 192, 1],
-  ['app-512', 512, 1],
-  ['maskable-512', 512, 0.78],
-  ['apple-touch-icon', 180, 1],
+for (const [file, size, box] of [
+  ['app-192', 192, '-168 -168 336 336'],
+  ['app-512', 512, '-168 -168 336 336'],
+  ['maskable-512', 512, '-192 -192 384 384'],
+  ['apple-touch-icon', 180, '-168 -168 336 336'],
 ]) {
-  const svg = `<svg width="${size}" height="${size}" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg"><rect width="32" height="32" fill="${brand.base}"/><g transform="translate(16 16) scale(${scale}) translate(-12 -12)"><path d="${brand.mark}" stroke="white" stroke-width="2.6" stroke-linecap="round" fill="none"/><circle cx="12" cy="12" r="3.7" fill="${brand.accent}"/></g></svg>`
+  const svg = `<svg width="${size}" height="${size}" viewBox="${box}" xmlns="http://www.w3.org/2000/svg"><rect x="-192" y="-192" width="384" height="384" fill="${brand.base}"/><g fill="#FFFFFF"><path fill-rule="evenodd" d="${brand.mark}"/><circle r="61" fill="${brand.accent}"/></g></svg>`
   await sharp(Buffer.from(svg))
     .png()
     .toFile('public/icons/' + file + '.png')

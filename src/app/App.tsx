@@ -51,6 +51,7 @@ import {
   whenStill,
 } from '../ui/swipe'
 import { Logo, Avatar, Dialog, Header, Empty, RefreshButton } from '../ui/common'
+import { LaunchSplash } from '../ui/brand'
 const loadPlayer = () => import('../features/player'),
   loadBrowse = () => import('../features/browse')
 const Player = lazy(loadPlayer)
@@ -946,6 +947,7 @@ export default function App() {
           {message}
         </div>
       )}
+      <LaunchSplash hold={restoring} />
     </Suspense>
   )
 }

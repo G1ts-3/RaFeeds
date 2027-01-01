@@ -1,5 +1,11 @@
 # Catatan perubahan
 
+## v0.14.0
+
+### Tampilan & Merek Baru
+- Pembaruan logo resmi RaFeeds dengan simbol huruf **a** berekor bookmark serta wordmark **rafeeds.** bertitik mint pada header, sidebar, halaman awal, favicon, PWA, dan ikon aplikasi Android.
+- Animasi pembuka logo saat aplikasi pertama kali dibuka (tiga baris feed bergerak di dalam simbol sebelum beralih mulus ke wordmark), lengkap dengan dukungan tema terang/gelap dan `prefers-reduced-motion`.
+
 ## v0.13.2
 
 ### Sinkronisasi Google Drive

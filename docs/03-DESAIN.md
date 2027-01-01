@@ -14,7 +14,7 @@ Hindari menyalin logo, aset, nama fitur bermerek atau susunan layar secara persi
 
 ## Warna dan identitas
 
-Logo orisinal berupa dua sudut bingkai yang mengapit satu titik mint. Bentuk harus terbaca pada 24 px. Wordmark “RaFeeds” satu warna dengan bobot 700. Versi ikon PWA memakai latar grafit padat dan ruang aman untuk crop. Nama dan URL tidak dipahat ke dalam komponen.
+Logo orisinal memakai simbol huruf **a** dengan sudut kanan bawah berbentuk ekor bookmark yang mengapit titik mint `#75E2BF` (serta versi gelap `#138968` di latar terang), disertai wordmark **rafeeds.** bertitik mint. Saat aplikasi pertama kali dibuka, tampil animasi pembuka vektor yang menampilkan tiga baris feed bergeser di dalam lingkaran mint simbol sebelum bertransformasi menjadi wordmark penuh. Nama dan URL tetap dibaca dari konfigurasi `src/app/brand.json`.
 
 | Token CSS | Gelap | Terang | Pemakaian |
 |---|---|---|---|

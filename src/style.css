@@ -18,6 +18,8 @@
   --danger: #a82e29;
   --rule: #e1e8e6;
   --mint: #75e2bf;
+  --logo-ink: #101416;
+  --logo-accent: #138968;
   --glass: color-mix(in srgb, #ffffff 74%, transparent);
   --glass-strong: color-mix(in srgb, #ffffff 86%, transparent);
   --glass-border: color-mix(in srgb, #14201e 11%, transparent);
@@ -43,6 +45,8 @@
   --favorite: #ff8295;
   --danger: #ff9994;
   --rule: #2a3435;
+  --logo-ink: #ffffff;
+  --logo-accent: #75e2bf;
   --glass: color-mix(in srgb, #171c1f 74%, transparent);
   --glass-strong: color-mix(in srgb, #171c1f 86%, transparent);
   --glass-border: color-mix(in srgb, #ffffff 14%, transparent);
@@ -64,6 +68,8 @@
     --favorite: #ff8295;
     --danger: #ff9994;
     --rule: #2a3435;
+    --logo-ink: #ffffff;
+    --logo-accent: #75e2bf;
     --glass: color-mix(in srgb, #171c1f 74%, transparent);
     --glass-strong: color-mix(in srgb, #171c1f 86%, transparent);
     --glass-border: color-mix(in srgb, #ffffff 14%, transparent);
@@ -214,15 +220,19 @@ svg {
   padding: 16px;
 }
 .brand {
-  font-weight: 700;
-  gap: 9px;
-  letter-spacing: -0.055em;
-  font-size: 1.46rem;
-  line-height: 1.15;
+  display: inline-flex;
+  align-items: center;
+  line-height: 1;
 }
-.brand svg {
-  width: 1.36em;
-  height: 1.36em;
+.brandMark {
+  display: none;
+  width: 34px;
+  height: 34px;
+}
+.brandWord {
+  display: block;
+  height: 28px;
+  width: auto;
 }
 .empty {
   display: flex;
@@ -267,12 +277,9 @@ svg {
 }
 .welcome .brand {
   justify-content: center;
-  font-size: clamp(2.05rem, 6vw, 2.65rem);
-  gap: 13px;
 }
-.welcome .brand svg {
-  width: 1.28em;
-  height: 1.28em;
+.welcome .brandWord {
+  height: clamp(34px, 9vw, 44px);
 }
 .welcome p {
   font-size: 1.1rem;
@@ -650,10 +657,8 @@ aside {
   background: var(--rule);
   margin-right: 10px;
 }
-.homebar .brand {
-  font-size: min(1.28rem, 6vw);
-  gap: 7px;
-  white-space: nowrap;
+.homebar .brandWord {
+  height: clamp(22px, 6vw, 27px);
 }
 @media (max-width: 599px) {
   .demoFlag {
@@ -662,18 +667,14 @@ aside {
   nav a {
     font-size: clamp(0.66rem, 3vw, 0.76rem);
   }
-  .welcome .brand {
-    white-space: nowrap;
-    font-size: min(2.2rem, 10vw);
-  }
 }
 @media (max-width: 374px) {
   .homebar {
     padding-inline: 10px;
     gap: 6px;
   }
-  .homebar .brand {
-    font-size: min(1.1rem, 5.5vw);
+  .homebar .brandWord {
+    height: clamp(19px, 5.5vw, 23px);
   }
   .demoFlag {
     font-size: min(0.62rem, 3.5vw);
@@ -1382,10 +1383,13 @@ input[type='date'] {
   .navFoot {
     margin-top: auto;
   }
-  nav a > span:not(.brand),
+  nav a > span:not(.brand):not(.sr-only),
   nav button > span,
-  .navBrand .brand span {
+  .navBrand .brandWord {
     display: none;
+  }
+  .navBrand .brandMark {
+    display: block;
   }
   .post .frame {
     border-radius: 16px;
@@ -1458,10 +1462,13 @@ input[type='date'] {
     font-size: 1.02rem;
     color: var(--text);
   }
-  nav a > span:not(.brand),
+  nav a > span:not(.brand):not(.sr-only),
   nav button > span,
-  .navBrand .brand span {
+  .navBrand .brandWord {
     display: block;
+  }
+  .navBrand .brandMark {
+    display: none;
   }
   .navBrand {
     flex-direction: row;
@@ -2466,4 +2473,202 @@ dialog.alert::backdrop {
   margin: 0 auto 12px;
   height: 4px;
   accent-color: var(--alert-action);
+}
+/* Animasi pembuka logo saat app dibuka pertama kali */
+.launch {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  background: var(--bg);
+  pointer-events: none;
+}
+.launchLogo {
+  width: min(64vw, 284px);
+  height: auto;
+  overflow: visible;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .launch.out {
+    animation: rf-launch-out 0.24s ease-out forwards;
+  }
+  .launchLogo {
+    animation: rf-launch-hold 1.2s linear forwards;
+  }
+  .launchA,
+  .launchTilt,
+  .launchDot,
+  .launchGlyph {
+    transform-origin: 0 0;
+  }
+  .launchA {
+    animation: rf-launch-a 1.2s linear forwards;
+  }
+  .launchTilt {
+    animation: rf-launch-tilt 1.2s ease-in-out forwards;
+  }
+  .launchDot {
+    animation: rf-launch-dot 1.2s linear forwards;
+  }
+  .launchGlyph {
+    opacity: 0;
+    animation: rf-launch-glyph 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+  .glyph0 {
+    animation-delay: 0.54s;
+  }
+  .glyph1 {
+    animation-delay: 0.59s;
+  }
+  .glyph2 {
+    animation-delay: 0.63s;
+  }
+  .glyph3 {
+    animation-delay: 0.67s;
+  }
+  .glyph4 {
+    animation-delay: 0.71s;
+  }
+  .glyph5 {
+    animation-delay: 0.75s;
+  }
+  .launchRow1,
+  .launchRow2,
+  .launchRow3 {
+    transform: translateY(74px);
+    animation: rf-launch-row 0.36s cubic-bezier(0.32, 0.04, 0.24, 1) forwards;
+  }
+  .launchRow1 {
+    animation-delay: 0.05s;
+  }
+  .launchRow2 {
+    animation-delay: 0.1s;
+  }
+  .launchRow3 {
+    animation-delay: 0.15s;
+  }
+}
+@keyframes rf-launch-hold {
+  0% {
+    opacity: 0.999;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+@keyframes rf-launch-out {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.03);
+  }
+}
+@keyframes rf-launch-a {
+  0% {
+    transform: translate(450px, -36px) scale(2.8);
+    animation-timing-function: ease-out;
+  }
+  5% {
+    transform: translate(450px, -36px) scale(2.58);
+    animation-timing-function: ease-out;
+  }
+  14% {
+    transform: translate(450px, -36px) scale(2.78);
+  }
+  40% {
+    transform: translate(450px, -36px) scale(2.76);
+    animation-timing-function: cubic-bezier(0.25, 0.9, 0.3, 1);
+  }
+  72% {
+    transform: translate(-8px, 0px) scale(0.99);
+    animation-timing-function: ease-out;
+  }
+  80%,
+  100% {
+    transform: translate(0px, 0px) scale(1);
+  }
+}
+@keyframes rf-launch-tilt {
+  0% {
+    transform: rotate(0deg);
+  }
+  14% {
+    transform: rotate(-10deg);
+  }
+  36% {
+    transform: rotate(-7deg);
+  }
+  50% {
+    transform: rotate(2deg);
+  }
+  64%,
+  100% {
+    transform: rotate(0deg);
+  }
+}
+@keyframes rf-launch-row {
+  0% {
+    transform: translateY(74px);
+    opacity: 0.9;
+  }
+  35%,
+  60% {
+    transform: translateY(0px);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-76px);
+    opacity: 0.95;
+  }
+}
+@keyframes rf-launch-dot {
+  0%,
+  40% {
+    opacity: 0;
+    transform: translate(-535px, -210px) scale(0);
+  }
+  43% {
+    opacity: 1;
+    transform: translate(-535px, -238px) scale(0.56);
+    animation-timing-function: cubic-bezier(0.22, 0.9, 0.36, 1);
+  }
+  56% {
+    opacity: 1;
+    transform: translate(-150px, -310px) scale(0.86);
+    animation-timing-function: cubic-bezier(0.55, 0, 0.85, 0.45);
+  }
+  67% {
+    opacity: 1;
+    transform: translate(0px, -36px) scale(0.95, 1.06);
+    animation-timing-function: ease-in;
+  }
+  74% {
+    opacity: 1;
+    transform: translate(0px, 4px) scale(1.12, 0.88);
+    animation-timing-function: ease-out;
+  }
+  81% {
+    opacity: 1;
+    transform: translate(0px, -8px) scale(0.96, 1.04);
+    animation-timing-function: ease-in-out;
+  }
+  88%,
+  100% {
+    opacity: 1;
+    transform: translate(0px, 0px) scale(1);
+  }
+}
+@keyframes rf-launch-glyph {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0px) scale(1);
+  }
 }
