@@ -6,12 +6,15 @@ import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
 import android.content.res.AssetFileDescriptor;
+import android.content.res.AssetManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.webkit.RenderProcessGoneDetail;
+import android.webkit.ServiceWorkerClient;
+import android.webkit.ServiceWorkerController;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -46,20 +49,27 @@ public final class MainActivity extends Activity {
     private static final Pattern API =
         Pattern.compile("/drive/v3/(about|files|files/[a-zA-Z0-9_-]{1,256}|changes|changes/startPageToken)");
     private static final Pattern MEDIA = Pattern.compile("/media/([a-zA-Z0-9_-]{1,256})");
+    private static final Pattern MKV_SURFACE = Pattern.compile("/mkv-surface/([a-f0-9-]{36})");
     private static final Pattern THUMB = Pattern.compile("/(thumb|prefetch)/([a-zA-Z0-9_-]{1,256})");
     private static final Pattern ASSET =
         Pattern.compile("/((?:assets|demo|icons)/[a-zA-Z0-9_-]+[.](js|css|png|webp|mp4))");
     private static final Pattern RANGE = Pattern.compile("bytes=(\\d{1,18})-(\\d{0,18})");
+    private static final Pattern VIDEO_WORKER = Pattern.compile("/assets/video-worker-[a-zA-Z0-9_-]+[.]js");
     private WebView view;
+    private FrameLayout frame;
     private DriveGate gate;
     private FaceGate faces;
     private UpdateGate updates;
     private SaveGate saves;
+    private MkvPreview mkvPreview;
+    private String stoppedPreview;
+    private volatile boolean foreground;
     private static final int PICK = 71;
     private ValueCallback<Uri[]> picked;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        installVideoWorker(getApplicationContext().getAssets());
         gate = new DriveGate(this);
         faces = new FaceGate(this);
         updates = new UpdateGate(this);
@@ -67,7 +77,7 @@ public final class MainActivity extends Activity {
         view = new WebView(this);
         view.setBackgroundColor(0);
         // WebView mengabaikan padding miliknya sendiri, jadi jarak dari status bar dipasang di pembungkusnya.
-        FrameLayout frame = new FrameLayout(this);
+        frame = new FrameLayout(this);
         frame.addView(view);
         setContentView(frame);
         // Android 15 mewajibkan layar tepi ke tepi. Android 11 sampai 14 memakai jalur yang sama agar perilakunya seragam.
@@ -129,6 +139,27 @@ public final class MainActivity extends Activity {
         if (state == null || view.restoreState(state) == null) view.loadUrl("https://" + HOST + "/");
     }
 
+    // WebView memuat skrip pekerja melalui klien terpisah. Batasi ke skrip dalam APK.
+    private static void installVideoWorker(AssetManager assets) {
+        ServiceWorkerController.getInstance().setServiceWorkerClient(new ServiceWorkerClient() {
+            @Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest req) {
+                Uri uri = req.getUrl();
+                if (!local(uri) || !"GET".equals(req.getMethod()) ||
+                        !VIDEO_WORKER.matcher(String.valueOf(uri.getPath())).matches()) return error(404, "Not Found");
+                return videoWorker(assets, uri.getPath());
+            }
+        });
+    }
+
+    private static WebResourceResponse videoWorker(AssetManager assets, String path) {
+        Map<String, String> h = headers();
+        h.put("Service-Worker-Allowed", "/");
+        h.put("Content-Security-Policy", "default-src 'none'");
+        try {
+            return new WebResourceResponse("text/javascript", "UTF-8", 200, "OK", h, assets.open(path.substring(1)));
+        } catch (IOException e) { return error(404, "Not Found"); }
+    }
+
     private WebResourceResponse serve(Uri uri, WebResourceRequest req) throws IOException {
         String path = String.valueOf(uri.getPath());
         if (req.isForMainFrame()) {
@@ -136,8 +167,10 @@ public final class MainActivity extends Activity {
             h.put("Content-Security-Policy", CSP);
             return new WebResourceResponse("text/html", "UTF-8", 200, "OK", h, getAssets().open("index.html"));
         }
+        if (VIDEO_WORKER.matcher(path).matches()) return videoWorker(getAssets(), path);
         if (path.equals("/auth/connect")) return json(gate.connect(uri.getQueryParameter("mode")).toString());
         if (path.equals("/auth/forget")) {
+            runOnUiThread(this::closeMkvPreview);
             SaveGate.cancel();
             gate.forget();
             faces.clear();
@@ -149,6 +182,15 @@ public final class MainActivity extends Activity {
         }
         Matcher m = API.matcher(path);
         if (m.matches()) return drive(m.group(1), uri.getEncodedQuery(), range);
+        m = MKV_SURFACE.matcher(path);
+        if (m.matches()) {
+            String key = m.group(1);
+            if (uri.getQueryParameter("state") != null) return mkvState(key);
+            String file = uri.getQueryParameter("id");
+            if (file != null && !file.matches("[a-zA-Z0-9_-]{1,256}")) return error(404, "Not Found");
+            runOnUiThread(() -> previewMkv(uri, key, file));
+            return json("{}");
+        }
         m = MEDIA.matcher(path);
         if (m.matches()) {
             String id = m.group(1), type = String.valueOf(uri.getQueryParameter("type"));
@@ -159,8 +201,13 @@ public final class MainActivity extends Activity {
             if (from != null) {
                 // Potongan biasa tanpa Range, karena WebView menghitung posisi Range dengan bilangan 2 GB.
                 long at = Long.parseLong(from), size = Long.parseLong(uri.getQueryParameter("size"));
+                if (at < 0 || at >= size) return error(416, "Range Not Satisfiable");
                 long length = Math.min(Long.parseLong(uri.getQueryParameter("length")), size - at);
-                if (at < 0 || length <= 0 || length > 1 << 30) return error(416, "Range Not Satisfiable");
+                if (length <= 0 || length > 1 << 30) return error(416, "Range Not Satisfiable");
+                if ("video/mp4".equals(type)) {
+                    return stream(start -> gate.mp4Part(id, at + start, at + length, size),
+                        length, "application/octet-stream", null);
+                }
                 return stream(start -> gate.media(id, version, at + start), length, "application/octet-stream", null);
             }
             return stream(start -> gate.media(id, version, start), Long.parseLong(uri.getQueryParameter("size")),
@@ -368,10 +415,77 @@ public final class MainActivity extends Activity {
         else moveTaskToBack(true); // Tetap hidup supaya dibuka lagi tanpa memuat ulang.
     }
     @Override protected void onPause() {
+        foreground = false;
+        closeMkvPreview();
         view.evaluateJavascript("document.querySelectorAll('video').forEach(v=>v.pause())", null);
         view.onPause();
         super.onPause();
     }
-    @Override protected void onResume() { super.onResume(); view.onResume(); }
+    private WebResourceResponse mkvState(String key) {
+        java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicReference<String> reply = new java.util.concurrent.atomic.AtomicReference<>("{}");
+        runOnUiThread(() -> {
+            try {
+                if (mkvPreview != null && key.equals(mkvPreview.key))
+                    reply.set(new JSONObject().put("state", mkvPreview.state()).toString());
+            } catch (JSONException ignored) { }
+            finally { done.countDown(); }
+        });
+        try { done.await(250, java.util.concurrent.TimeUnit.MILLISECONDS); }
+        catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        return json(reply.get());
+    }
+    private void closeMkvPreview() {
+        if (mkvPreview != null) {
+            stoppedPreview = mkvPreview.key;
+            mkvPreview.close();
+            mkvPreview = null;
+            frame.setBackgroundColor(0);
+        }
+    }
+
+    private void previewMkv(Uri uri, String key, String file) {
+        if ("1".equals(uri.getQueryParameter("stop"))) {
+            stoppedPreview = key;
+            if (mkvPreview != null && key.equals(mkvPreview.key)) closeMkvPreview();
+            return;
+        }
+        if (!foreground || isFinishing() || key.equals(stoppedPreview)) return;
+        try {
+            String seek = uri.getQueryParameter("seek");
+            if (seek != null) {
+                if (mkvPreview != null && key.equals(mkvPreview.key)) mkvPreview.seek(Long.parseLong(seek));
+                return;
+            }
+            int viewport = Integer.parseInt(uri.getQueryParameter("vw"));
+            if (viewport <= 0 || view.getWidth() <= 0) return;
+            float scale = (float) view.getWidth() / viewport;
+            int x = Math.round(Integer.parseInt(uri.getQueryParameter("x")) * scale);
+            int y = Math.round(Integer.parseInt(uri.getQueryParameter("y")) * scale);
+            int w = Math.round(Integer.parseInt(uri.getQueryParameter("w")) * scale);
+            int h = Math.round(Integer.parseInt(uri.getQueryParameter("h")) * scale);
+            if (x < 0 || y < 0 || x >= view.getWidth() || y >= view.getHeight() || w <= 0 || h <= 0) return;
+            w = Math.min(w, view.getWidth() - x);
+            h = Math.min(h, view.getHeight() - y);
+            if (file != null) {
+                long size = Long.parseLong(uri.getQueryParameter("size"));
+                if (size <= 0 || w <= 0 || h <= 0) return;
+                boolean peek = "1".equals(uri.getQueryParameter("peek"));
+                boolean mp4 = peek && "mp4".equals(uri.getQueryParameter("type"));
+                closeMkvPreview();
+                frame.setBackgroundColor(peek ? 0 : 0xFF070809);
+                mkvPreview = new MkvPreview(key, frame,
+                    new MkvRangeSource(size, (at, until) ->
+                        mp4 ? gate.mp4Part(file, at, until, size) : gate.mkvPart(file, at, until, size)),
+                    peek, mp4);
+                String from = uri.getQueryParameter("from");
+                mkvPreview.start(from == null ? 0 : Long.parseLong(from));
+            }
+            if (mkvPreview != null && key.equals(mkvPreview.key))
+                mkvPreview.place(x, y, w, h, !"0".equals(uri.getQueryParameter("muted")),
+                    !"0".equals(uri.getQueryParameter("playing")), "1".equals(uri.getQueryParameter("fill")));
+        } catch (NumberFormatException ignored) { }
+    }
+    @Override protected void onResume() { super.onResume(); foreground = true; view.onResume(); }
     @Override protected void onDestroy() { view.destroy(); super.onDestroy(); }
 }

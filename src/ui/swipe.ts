@@ -104,9 +104,9 @@ function run(from: HTMLElement, to: HTMLElement | undefined, side: number, offse
   }
   move = mine
   if (!offset) {
-    // Halaman tujuan digambar dulu di posisi awal. Tanpa ini beberapa frame pertama terlewat.
+    // Halaman tujuan digambar dulu di posisi awal sebelum kompositor menjalankan animasi.
     moves.forEach((m) => m.pause())
-    requestAnimationFrame(() => requestAnimationFrame(() => !mine.over && moves.forEach((m) => m.play())))
+    requestAnimationFrame(() => !mine.over && moves.forEach((m) => m.play()))
   }
   moves[0].finished.then(mine.end).catch(() => {})
   setTimeout(() => {
@@ -167,8 +167,8 @@ export function slideTo(from: string, to: string, go: () => void, offset = 0) {
   }
   put(next, 'side')
   run(on, next, way, offset, way)
-  // Geseran sudah berjalan di kompositor sebelum React mulai bekerja.
-  requestAnimationFrame(() => setTimeout(go))
+  // Rute diperbarui sebelum animasi kompositor mulai bergerak supaya [data-at="on"] dan posisi gulir sudah siap.
+  go()
 }
 /** False selama halaman masih bergeser atau belum dibuka. Dipakai untuk menunda pekerjaan berat. */
 export function useArrived(live = true) {

@@ -50,7 +50,7 @@ import {
   Track,
   whenStill,
 } from '../ui/swipe'
-import { Logo, Avatar, Dialog, Header, Empty, RefreshButton } from '../ui/common'
+import { Logo, Avatar, Dialog, Header, Empty, PlatformLabel, RefreshButton } from '../ui/common'
 import { LaunchSplash } from '../ui/brand'
 const loadPlayer = () => import('../features/player'),
   loadBrowse = () => import('../features/browse')
@@ -233,8 +233,8 @@ function Privacy({ connected = false }: { connected?: boolean }) {
             <h2>Foto profil</h2>
             <p>
               Aplikasi membuka halaman publik akun di arsipmu untuk mengambil foto profilnya, langsung ke
-              situs X, TikTok, Instagram dan IDN. Nama akun dan alamat IP kamu terlihat oleh situs itu. Akun
-              Google dan isi arsip tidak dikirim. Matikan di Pengaturan bila tidak perlu.
+              situs X, TikTok, Instagram, IDN dan YouTube. Nama akun dan alamat IP kamu terlihat oleh situs
+              itu. Akun Google dan isi arsip tidak dikirim. Matikan di Pengaturan bila tidak perlu.
             </p>
           </>
         )}
@@ -451,7 +451,7 @@ function useViews() {
         timer = window.setTimeout(() => {
           park()
           fill()
-        }, 500)
+        }, 150)
       })
     }
     whenStill(() => {
@@ -461,7 +461,7 @@ function useViews() {
         kept.delete('/video')
         startTransition(redraw)
       }
-      if (tabs.includes(path) && ready) timer = window.setTimeout(fill, 1500)
+      if (tabs.includes(path) && ready) timer = window.setTimeout(fill, 400)
     })
     return () => {
       live = false
@@ -503,7 +503,7 @@ function Shell() {
   }
   return (
     <div className={full ? 'immersive' : 'shell'}>
-      {(!full || path === '/video') && kind !== 'post' && (
+      {(!full || path === '/video' || kind === 'lihat') && kind !== 'post' && (
         <GlassNav
           path={path}
           items={navs}
@@ -551,7 +551,8 @@ function Aside() {
           <span>
             <b>{c.name}</b>
             <small>
-              @{c.handle} · {c.count} arsip
+              {c.platform === 'youtube' ? <PlatformLabel platform={c.platform} /> : '@' + c.handle} ·{' '}
+              {c.count} arsip
             </small>
           </span>
         </Link>

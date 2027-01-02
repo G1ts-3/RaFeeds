@@ -1,10 +1,129 @@
 import 'fake-indexeddb/auto'
 import { it, expect, vi, afterEach } from 'vitest'
 import { drive } from '../../src/data/drive'
-import { page } from '../../src/data/db'
-import { folder } from '../../src/domain/importer'
+import { page, replacePosts } from '../../src/data/db'
+import { assemble, folder, mediaVersion } from '../../src/domain/importer'
 
 afterEach(() => vi.unstubAllGlobals())
+
+it.each([8, 9])(
+  'D09 · awalan akun yt_post_ di indeks %i hilang sebelum Drive tersambung',
+  async (version) => {
+    vi.stubGlobal('window', new EventTarget())
+    vi.stubGlobal('location', { origin: 'https://app.test' })
+    const fetch = vi.fn()
+    vi.stubGlobal('fetch', fetch)
+    const user = { permissionId: 'sim_yt_account_' + version }
+    const root = { id: 'rk', name: 'RaKeepsake', mimeType: folder, roots: ['rk'] }
+    const movie = {
+      id: 'yt1',
+      name: (version === 9 ? 'yt_post_' : '') + 'yt_post_usrname_sabtu_12-12-2026_Konser.mp4',
+      version: '3',
+      mimeType: 'video/mp4',
+      parents: ['rk'],
+      roots: ['rk'],
+      capabilities: { canDownload: true },
+    }
+    const before = await drive(null, undefined, undefined, user)
+    const { db } = before
+    const { posts, routes } = assemble([movie])
+    const previous = posts[0].channel
+    const account = 'yt_post_usrname'
+    routes.delete(JSON.stringify(['channel', 'rk', 'youtube', previous.handle]))
+    Object.assign(previous, {
+      name: account,
+      handle: account,
+      platform: version === 8 ? 'lain' : 'youtube',
+      guess: true,
+    })
+    routes.set(JSON.stringify(['channel', 'rk', previous.platform, account]), previous.id)
+    await replacePosts(db, posts)
+    await db.put('marks', { saved: true }, posts[0].id)
+    for (const file of [root, movie]) await db.put('nodes', file, file.id)
+    await db.put('sync', ['rk'], 'roots')
+    await db.put('sync', routes, 'routes')
+    await db.put(
+      'sync',
+      { fingerprint: JSON.stringify(['rk']), cursor: 'before', limited: false },
+      'complete',
+    )
+    await db.put('sync', version, 'built')
+    await before.close(false)
+    const after = await drive(null, undefined, undefined, user)
+    try {
+      const result = await page(after.db, { platform: 'youtube', q: 'usrname' })
+      expect(result.items).toHaveLength(1)
+      expect(result.items[0].channel).toMatchObject({ id: previous.id, name: 'usrname', handle: 'usrname' })
+      expect((await after.db.get('channels', previous.id))?.name).toBe('usrname')
+      expect((await page(after.db, { q: 'yt_post_usrname' })).items).toHaveLength(0)
+      expect(await after.db.get('marks', result.items[0].id)).toEqual({ saved: true })
+      expect(fetch).not.toHaveBeenCalled()
+    } finally {
+      await after.close(true)
+    }
+  },
+)
+
+it('D09 · indeks lama mengenali YouTube tanpa menghapus tanda, progres atau kanal lain', async () => {
+  vi.stubGlobal('window', new EventTarget())
+  vi.stubGlobal('location', { origin: 'https://app.test' })
+  const root = { id: 'rk', name: 'RaKeepsake', mimeType: folder, roots: ['rk'] }
+  const movie = {
+    id: 'yt1',
+    name: 'yt_post_Nama Kanal_sabtu_12-12-2026_Judul Konser.mp4',
+    size: '9663676416',
+    version: '3',
+    mimeType: 'video/mp4',
+    parents: ['rk'],
+    roots: ['rk'],
+    capabilities: { canDownload: true },
+  }
+  const photo = { ...movie, id: 'ig1', mimeType: 'image/jpeg', name: 'ig_post_nara_sabtu_12-12-2026.jpg' }
+  const user = { permissionId: 'sim_upgrade' }
+  vi.stubGlobal('fetch', async (url: URL | string) => {
+    if (typeof url === 'string' && url.startsWith('/auth/connect'))
+      return Response.json({ status: 'ok', wide: true })
+    if (url instanceof URL) {
+      if (url.pathname.endsWith('/about')) return Response.json({ user })
+      if (url.pathname.endsWith('/changes')) return Response.json({ changes: [], newStartPageToken: 'next' })
+      if (url.searchParams.get('q')?.includes("name='RaKeepsake'")) return Response.json({ files: [root] })
+    }
+    throw Error('Tidak perlu membaca ulang folder atau media')
+  })
+  const s = await drive(null, undefined, undefined, user)
+  try {
+    const { db } = s
+    s.roots = ['rk']
+    const old = assemble([{ ...movie, name: 'nama_lama.mp4' }, photo])
+    const prior = old.posts.find((p) => p.assets[0].id === movie.id)!
+    const ig = old.posts.find((p) => p.assets[0].id === photo.id)!
+    await replacePosts(db, old.posts)
+    const mark = {
+      favorite: true,
+      saved: true,
+      progress: { id: movie.id, version: '3', time: 10800, duration: 14400, updated: 1 },
+    }
+    await db.put('marks', mark, prior.id)
+    for (const file of [root, movie, photo]) await db.put('nodes', file, file.id)
+    await db.put('sync', old.routes, 'routes')
+    await db.put(
+      'sync',
+      { fingerprint: JSON.stringify(['rk']), cursor: 'before', limited: false },
+      'complete',
+    )
+    await db.put('sync', mediaVersion, 'media')
+    await db.put('sync', true, 'wide')
+    await db.put('sync', 8, 'built')
+    expect((await s.sync(() => {})).changed).toBe(true)
+    const { items } = await page(db, { platform: 'youtube', q: 'Judul Konser' })
+    expect(items.map((p) => p.id)).toEqual([prior.id])
+    expect(await db.get('marks', prior.id)).toEqual(mark)
+    expect((await db.get('posts', ig.id))?.channel.id).toBe(ig.channel.id)
+    expect((await s.sync(() => {})).changed).toBe(false)
+  } finally {
+    await s.close(true)
+  }
+})
 
 it('S01 S03 V02 · sakelar akun, sumber, byte, dan cache simulasi', async () => {
   vi.stubGlobal('window', new EventTarget())

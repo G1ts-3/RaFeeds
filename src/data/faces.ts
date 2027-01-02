@@ -29,7 +29,12 @@ export async function collectFaces(
 ) {
   const queues = new Map<string, Channel[]>()
   for (const c of [...channels].sort((a, b) => b.count - a.count))
-    if (!c.guess && !['showroom', 'lain'].includes(c.platform) && /^[a-z0-9._]{1,64}$/i.test(c.handle))
+    if (
+      !c.guess &&
+      (c.platform === 'youtube'
+        ? /^@?[\p{L}\p{N}_. -]{1,64}$/u.test(c.handle) && !c.handle.includes('..')
+        : ['x', 'tiktok', 'instagram', 'idn'].includes(c.platform) && /^[a-z0-9._]{1,64}$/i.test(c.handle))
+    )
       queues.set(c.platform, [...(queues.get(c.platform) ?? []), c])
   await Promise.all(
     [...queues.values()].map(async (queue) => {

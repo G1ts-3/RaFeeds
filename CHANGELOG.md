@@ -1,5 +1,20 @@
 # Catatan perubahan
 
+## v0.15.0
+
+### YouTube & MKV di Android
+- Dukungan video YouTube dari folder `RaKeepsake` di Drive: tampil di Beranda, pencarian, profil kanal, serta **Jelajah → Filter → Platform → YouTube** dengan grid 16:9 untuk hasil YouTube lanskap.
+- Pemutaran file `.mp4` besar (termasuk di atas 2 GB) secara bertahap dan lanjut menonton dari **Koleksi**, plus perbaikan pengelompokan nama kanal serta foto profil kanal YouTube otomatis di aplikasi Android.
+- Pemutaran video `.mkv` di Android langsung dari layar video geser RaFeeds dengan satu ketukan, pratinjau bergerak saat kartu ditahan, dan ketuk dua kali kanan/kiri untuk melompat ±5 detik.
+
+### Tampilan & Kenyamanan
+- Panel **Filter Jelajah** mengambang bergaya iOS, serta tata letak tombol aksi di sisi kanan pemutar untuk semua platform dan navbar yang otomatis menutup saat menggulir di `/lihat/:id`.
+- Kartu pratinjau tekan-tahan (`.peek`) kini menyesuaikan tinggi layar HP tanpa memaksa gulir, dan angka durasi di pojok video autoplay pada Beranda maupun Pratinjau menghitung mundur waktu tersisa saat video diputar.
+
+### Diperbaiki
+- Menghilangkan tepi hijau yang menempel pada kolom tanggal/pilihan di **Filter Jelajah** setelah memilih nilai, membatalkan picker, atau mengetuk di luar kontrol filter (navigasi keyboard `Tab` tetap menampilkan indikator fokus).
+- Merapikan transisi perpindahan menu agar header tetap di tempat, tanpa kilatan kosong di tab Video.
+
 ## v0.14.0
 
 ### Tampilan & Merek Baru

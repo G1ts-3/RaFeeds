@@ -30,6 +30,7 @@ final class FaceGate {
     }
 
     static boolean valid(String platform, String handle) {
+        if ("youtube".equals(platform)) return handle != null && YouTubeFace.valid(handle);
         return platform != null && handle != null && platform.matches("x|tiktok|instagram|idn")
             && handle.matches("[A-Za-z0-9._]{1,64}") && !handle.contains("..");
     }
@@ -55,7 +56,7 @@ final class FaceGate {
         if (now - misses.getLong(file.getName(), 0) < DAY) return out.put("status", "fresh");
         try {
             String link = find(platform, handle);
-            byte[] image = link == null ? null : image(link);
+            byte[] image = link == null ? null : image(link, "youtube".equals(platform));
             if (image == null) {
                 misses.edit().putLong(file.getName(), now).apply();
                 return out.put("status", "none");
@@ -84,6 +85,16 @@ final class FaceGate {
 
     private static String find(String platform, String handle) throws IOException {
         switch (platform) {
+            case "youtube": {
+                String exact = YouTubeFace.exactHandle(handle);
+                if (exact != null) {
+                    String image = YouTubeFace.fromPage(page(YouTubeFace.page(exact), false), handle, false);
+                    if (image != null) return image;
+                }
+                String alternate = YouTubeFace.alternateHandle(handle);
+                return alternate == null ? null
+                    : YouTubeFace.fromPage(page(YouTubeFace.page(alternate), false), handle, true);
+            }
             case "x": return FaceParser.x(
                 page("https://syndication.twitter.com/srv/timeline-profile/screen-name/" + handle), handle);
             case "tiktok": return FaceParser.tiktok(page("https://www.tiktok.com/@" + handle), handle);
@@ -103,7 +114,11 @@ final class FaceGate {
     }
 
     private static String page(String url) throws IOException {
-        HttpURLConnection c = open(url, true);
+        return page(url, true);
+    }
+
+    private static String page(String url, boolean follow) throws IOException {
+        HttpURLConnection c = open(url, follow);
         try {
             int code = c.getResponseCode();
             if (code == 404 || code == 400) return "";
@@ -119,8 +134,8 @@ final class FaceGate {
         } finally { c.disconnect(); }
     }
 
-    private static byte[] image(String link) throws IOException {
-        if (!FaceParser.trusted(link)) return null;
+    private static byte[] image(String link, boolean youtube) throws IOException {
+        if (!(youtube ? YouTubeFace.trusted(link) : FaceParser.trusted(link))) return null;
         HttpURLConnection c = open(link, false);
         try {
             String type = String.valueOf(c.getContentType());

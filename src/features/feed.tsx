@@ -23,7 +23,8 @@ import {
   audio,
   dateLabel,
   fmt,
-  platforms,
+  matroska,
+  mediaRatio,
   resume,
   storyRings,
   video,
@@ -43,7 +44,7 @@ import {
   isDrive,
   type Mix,
 } from '../app/session'
-import { Avatar, Dialog, Empty, Header, Logo, Pager, RefreshButton } from '../ui/common'
+import { Avatar, Dialog, Empty, Header, Logo, Pager, PlatformLabel, RefreshButton } from '../ui/common'
 import { Picture, useMedia, useVisible } from '../ui/media'
 import { reduced, useArrived } from '../ui/swipe'
 import { prepareAfter, setMuted, trackFocus, useMuted } from '../ui/focus'
@@ -109,7 +110,8 @@ export function Author({ p }: { p: Post }) {
       <span>
         <b>{c.name}</b>
         <small>
-          @{c.handle} · {platforms[c.platform]} · {dateLabel(p)}
+          {c.platform !== 'youtube' && '@' + c.handle + ' · '}
+          <PlatformLabel platform={c.platform} /> · {dateLabel(p)}
         </small>
       </span>
     </Link>
@@ -143,12 +145,29 @@ function Caption({ p, full = false }: { p: Post; full?: boolean }) {
   )
 }
 /** Video yang berputar sendiri di atas pratinjaunya. */
-export function Inline({ a, clock, filled }: { a: Asset; clock: { current: number }; filled: () => void }) {
+export function Inline({
+  a,
+  clock,
+  filled,
+  onRatio,
+  onProgress,
+}: {
+  a: Asset
+  clock: { current: number }
+  filled: () => void
+  onRatio?: (ratio: number) => void
+  onProgress?: (remaining: number) => void
+}) {
   const { src } = useMedia(a, true),
     muted = useMuted(),
     [shown, show] = useState(false),
     told = useRef(false)
   if (!src) return null
+  const update = (v: HTMLVideoElement) => {
+    clock.current = v.currentTime
+    if (onProgress && Number.isFinite(v.duration) && v.duration > 0)
+      onProgress(Math.max(0, Math.floor(v.duration - v.currentTime)))
+  }
   return (
     <video
       className={'inline' + (shown ? ' shown' : '') + (audio(a) ? ' sound' : '')}
@@ -158,11 +177,19 @@ export function Inline({ a, clock, filled }: { a: Asset; clock: { current: numbe
       loop
       playsInline
       disablePictureInPicture
-      onPlaying={() => show(true)}
+      onLoadedMetadata={(e) => {
+        const v = e.currentTarget
+        if (onRatio && v.videoWidth > 0 && v.videoHeight > 0) onRatio(v.videoWidth / v.videoHeight)
+        update(v)
+      }}
+      onPlaying={(e) => {
+        show(true)
+        update(e.currentTarget)
+      }}
       onError={() => show(false)}
       onTimeUpdate={(e) => {
         const v = e.currentTarget
-        clock.current = v.currentTime
+        update(v)
         const end = v.buffered.length ? v.buffered.end(v.buffered.length - 1) : 0
         if (told.current || end < Math.min(v.duration - 0.5, v.currentTime + 10)) return
         told.current = true
@@ -213,10 +240,22 @@ export const Card = memo(function Card({
     clock = useRef(0),
     muted = useMuted(),
     [playing, play] = useState(false),
+    [left, setLeft] = useState<number>(),
     [open, setOpen] = useState<{ index: number; time?: number; origin: string }>()
+  const tick = useCallback((sec: number) => setLeft((prev) => (prev === sec ? prev : sec)), [])
+  useEffect(() => {
+    if (!playing) setLeft(undefined)
+  }, [playing])
   // Web dengan Drive harus mengunduh seluruh file dulu, jadi di sana video menunggu diketuk.
   const arrived = useArrived()
-  const auto = !detail && video(a) && !prefs.saver && !reduced() && (!!a.local || !!source.direct)
+  const auto =
+    !detail &&
+    !a.longForm &&
+    a.mime !== matroska &&
+    video(a) &&
+    !prefs.saver &&
+    !reduced() &&
+    (!!a.local || !!source.direct)
   useEffect(() => {
     if (!auto || !arrived) return
     clock.current = 0
@@ -225,7 +264,12 @@ export const Card = memo(function Card({
   const show = (item: Asset, n: number, e: React.MouseEvent) => {
     const time = item === a && playing && clock.current > 0.5 ? clock.current : undefined
     if (video(item)) setMuted(false)
-    if (video(item) && reel && inReel(p)) nav('/lihat/' + p.id, { state: { time, slide: n, reel: reel() } })
+    if (item.mime === matroska && source.mkvSurface) {
+      nav(p.kind === 'story' ? target(p) : '/lihat/' + p.id, {
+        state: { slide: n, reel: inReel(p) ? reel?.() : undefined },
+      })
+    } else if (video(item) && reel && inReel(p))
+      nav('/lihat/' + p.id, { state: { time, slide: n, reel: reel() } })
     else if (p.kind === 'short' && !detail) nav('/video', { state: { id: p.id, time } })
     else if (p.kind === 'live') nav('/live/' + p.id, { state: { time } })
     else
@@ -240,7 +284,23 @@ export const Card = memo(function Card({
   useEffect(() => {
     if (detail) viewed()
   }, [detail, viewed])
-  const ratio = a.width && a.height ? a.width / a.height : 1
+  const [measured, setMeasured] = useState<{ key: string; ratio: number }>()
+  const assetKey = a.id + ':' + a.version
+  const ratio =
+    a.width && a.height
+      ? a.width / a.height
+      : measured?.key === assetKey
+        ? measured.ratio
+        : mediaRatio(p, a, 1)
+  const recordRatio = useCallback(
+    (next: number) => {
+      if (a.width && a.height) return
+      setMeasured((prev) =>
+        prev?.key === assetKey && Math.abs(prev.ratio - next) < 0.01 ? prev : { key: assetKey, ratio: next },
+      )
+    },
+    [a.width, a.height, assetKey],
+  )
   const tall = p.assets.slice(0, cells).every((v) => (v.width ?? 1) < (v.height ?? 1))
   const postHeader = (
     <div className="postHead">
@@ -294,34 +354,44 @@ export const Card = memo(function Card({
         }}
       >
         {tiled &&
-          p.assets.slice(0, cells).map((item, n) => (
-            <div className="cell" key={item.id}>
-              <button
-                className="mediaBtn"
-                aria-label={
-                  (video(item) ? 'Putar video ' : 'Perbesar foto ') +
-                  (n + 1) +
-                  ' dari ' +
-                  len +
-                  ' ' +
-                  p.channel.name
-                }
-                onClick={(e) => show(item, n, e)}
-              >
-                <Picture post={p} index={n} tile />
-                {playing && item === a && (
-                  <Inline a={item} clock={clock} filled={() => prepareAfter(frame.current!)} />
+          p.assets.slice(0, cells).map((item, n) => {
+            const shownDuration = playing && item === a && left !== undefined ? left : item.duration
+            return (
+              <div className="cell" key={item.id}>
+                <button
+                  className="mediaBtn"
+                  aria-label={
+                    (video(item) ? 'Putar video ' : 'Perbesar foto ') +
+                    (n + 1) +
+                    ' dari ' +
+                    len +
+                    ' ' +
+                    p.channel.name
+                  }
+                  onClick={(e) => show(item, n, e)}
+                >
+                  <Picture post={p} index={n} tile />
+                  {playing && item === a && (
+                    <Inline
+                      a={item}
+                      clock={clock}
+                      filled={() => prepareAfter(frame.current!)}
+                      onProgress={tick}
+                    />
+                  )}
+                  {video(item) && !(playing && item === a) && (
+                    <span className="playBadge">
+                      <Play fill="white" />
+                    </span>
+                  )}
+                  {n === cells - 1 && len > cells && <span className="more">+{len - cells}</span>}
+                </button>
+                {shownDuration !== undefined && (playing && item === a && left !== undefined ? true : !!shownDuration) && (
+                  <span className="badge">{fmt(shownDuration)}</span>
                 )}
-                {video(item) && !(playing && item === a) && (
-                  <span className="playBadge">
-                    <Play fill="white" />
-                  </span>
-                )}
-                {n === cells - 1 && len > cells && <span className="more">+{len - cells}</span>}
-              </button>
-              {!!item.duration && <span className="badge">{fmt(item.duration)}</span>}
-            </div>
-          ))}
+              </div>
+            )
+          })}
         {!tiled && (
           <div
             ref={strip}
@@ -345,9 +415,20 @@ export const Card = memo(function Card({
                     aria-label={video(item) ? 'Putar ' + p.caption : 'Perbesar foto ' + p.channel.name}
                     onClick={(e) => show(item, n, e)}
                   >
-                    <Picture post={p} index={n} eager={n !== i && (detail || !!m?.seen)} />
+                    <Picture
+                      post={p}
+                      index={n}
+                      eager={n !== i && (detail || !!m?.seen)}
+                      onRatio={n === i ? recordRatio : undefined}
+                    />
                     {playing && n === i && video(item) && (
-                      <Inline a={item} clock={clock} filled={() => prepareAfter(frame.current!)} />
+                      <Inline
+                        a={item}
+                        clock={clock}
+                        filled={() => prepareAfter(frame.current!)}
+                        onRatio={recordRatio}
+                        onProgress={tick}
+                      />
                     )}
                   </button>
                 </div>
@@ -372,10 +453,10 @@ export const Card = memo(function Card({
             )}
           </>
         )}
-        {!tiled && a.duration && (
+        {!tiled && (playing && left !== undefined ? left : a.duration) !== undefined && !(!playing && !a.duration) && (
           <span className="badge">
             {p.kind === 'live' ? 'Live Replay · ' : ''}
-            {fmt(a.duration)}
+            {fmt(playing && left !== undefined ? left : a.duration!)}
           </span>
         )}
         {playing && (
@@ -437,15 +518,17 @@ export const Card = memo(function Card({
   )
 })
 export const Tile = memo(function Tile({ p, reel, eager }: { p: Post; reel?: Reel; eager?: boolean }) {
-  const a = p.assets[0]
+  const { source } = useCore()
+  const a = p.assets[0],
+    mkv = a.mime === matroska && source.mkvSurface
   return (
     <Link
       className="tile"
       data-tile={p.id}
       draggable={false}
       aria-label={p.channel.name + ' · ' + (p.caption || dateLabel(p))}
-      to={target(p, reel)}
-      state={{ id: p.id, reel }}
+      to={mkv && p.kind !== 'story' ? '/lihat/' + p.id : target(p, reel)}
+      state={mkv ? { id: p.id, reel, slide: 0 } : { id: p.id, reel }}
     >
       <Picture post={p} tile eager={eager} />
       {(p.assets.length > 1 || video(a) || p.kind === 'story') && (
@@ -471,9 +554,11 @@ export function Grid({ items, reel }: { items: Post[]; reel?: Reel }) {
     ref = useRef<HTMLDivElement>(null),
     [held, hold] = useState<Post>()
   useHold(ref, (id) => hold(items.find((p) => p.id === id)))
+  const wide =
+    items.length > 0 && items.every((p) => p.channel.platform === 'youtube' && mediaRatio(p, p.assets[0]) > 1)
   return (
     <>
-      <div className="gridMedia" ref={ref}>
+      <div className={'gridMedia' + (wide ? ' wide' : '')} ref={ref}>
         {(arrived ? items : items.slice(0, 9)).map((p, n) => (
           // Baris teratas dimuat walau halamannya belum dibuka, supaya langsung terisi saat digeser masuk.
           <Tile key={p.id} p={p} reel={reel} eager={direct && n < 9} />

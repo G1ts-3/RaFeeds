@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { Bookmark, ExternalLink, Heart, Maximize2, UserRound, Volume2, VolumeX } from 'lucide-react'
-import { dateLabel, fmt, platforms, video, type Post } from '../domain/model'
+import { dateLabel, fmt, matroska, mediaRatio, video, type Post } from '../domain/model'
 import { useCore, useMark } from '../app/session'
-import { Avatar } from '../ui/common'
+import { Avatar, PlatformLabel } from '../ui/common'
 import { Picture } from '../ui/media'
+import { useMkvSurface } from '../ui/mkv'
 import { setMuted, useMuted } from '../ui/focus'
 import { useOverlay } from '../ui/overlay'
 import { reduced } from '../ui/swipe'
@@ -74,21 +75,57 @@ export function Peek({ p, reel, close }: { p: Post; reel?: Reel; close: () => vo
     m = useMark(p.id),
     leave = useOverlay(close),
     root = useRef<HTMLDivElement>(null),
+    media = useRef<HTMLDivElement>(null),
     armed = useRef(false),
     clock = useRef(0),
     muted = useMuted(),
     [at, setAt] = useState(0),
+    [left, setLeft] = useState<number>(),
+    [measured, setMeasured] = useState<{ key: string; ratio: number }>(),
     a = p.assets[at],
-    len = p.assets.length
+    len = p.assets.length,
+    assetKey = a.id + ':' + a.version
+  const tick = useCallback((sec: number) => setLeft((prev) => (prev === sec ? prev : sec)), [])
   useEffect(() => root.current!.focus({ preventScroll: true }), [])
   // Web dengan Drive harus mengunduh seluruh file dulu, jadi di sana cukup gambarnya.
+  const nativePreview =
+    !!source.mkvSurface &&
+    (a.mime === matroska || (p.channel.platform === 'youtube' && a.mime === 'video/mp4'))
   const plays = !prefs.saver && !reduced() && (!!a.local || !!source.direct)
-  const ratio = a.width && a.height ? a.width / a.height : 1
+  const hasSurface = plays && nativePreview
+  const mkv = useMkvSurface(a, media, { enabled: hasSurface, muted, peek: true, fill: video(a) })
+  const total = hasSurface ? mkv.state?.duration || a.duration : a.duration
+  const remaining =
+    hasSurface && total && (mkv.state?.time ?? 0) > 0
+      ? Math.max(0, Math.floor(total - mkv.state!.time))
+      : !hasSurface && plays && video(a) && left !== undefined
+        ? left
+        : total
+  const durationLabel = remaining !== undefined && (remaining > 0 || left !== undefined || !!total) ? fmt(remaining) : undefined
+  const badge =
+    len > 1
+      ? `${at + 1}/${len}` + (video(a) && durationLabel ? ' · ' + durationLabel : '')
+      : durationLabel
+  const mkvRatio =
+    mkv.state?.width && mkv.state?.height ? mkv.state.width / mkv.state.height : undefined
+  const ratio =
+    a.width && a.height
+      ? a.width / a.height
+      : mkvRatio ?? (measured?.key === assetKey ? measured.ratio : mediaRatio(p, a, 1))
+  const recordRatio = (item: Post['assets'][number], next: number) => {
+    if (item.width && item.height) return
+    const key = item.id + ':' + item.version
+    setMeasured((prev) =>
+      prev?.key === key && Math.abs(prev.ratio - next) < 0.01 ? prev : { key, ratio: next },
+    )
+  }
   const open = () => {
     const time = clock.current > 0.5 ? clock.current : undefined
     if (video(a)) setMuted(false)
     if (at) mark(p.id, { slide: at })
-    leave(target(p, reel), { id: p.id, time, reel })
+    if (a.mime === matroska && source.mkvSurface) {
+      leave(p.kind === 'story' ? target(p) : '/lihat/' + p.id, { id: p.id, slide: at, reel })
+    } else leave(target(p, reel), { id: p.id, time, reel, slide: at })
   }
   const toggle = (key: 'favorite' | 'saved', on: string, off: string) => {
     mark(p.id, { [key]: !m?.[key] })
@@ -116,23 +153,26 @@ export function Peek({ p, reel, close }: { p: Post; reel?: Reel; close: () => vo
         if (e.key === 'Escape') leave()
       }}
     >
-      <section className="peekCard">
+      <section className={'peekCard' + (hasSurface ? ' peekNative' : '')}>
         <div className="author">
           <Avatar c={p.channel} />
           <span>
             <b>{p.channel.name}</b>
             <small>
-              @{p.channel.handle} · {platforms[p.channel.platform]} · {dateLabel(p)}
+              {p.channel.platform !== 'youtube' && '@' + p.channel.handle + ' · '}
+              <PlatformLabel platform={p.channel.platform} /> · {dateLabel(p)}
+              {hasSurface && badge && ' · ' + badge}
             </small>
           </span>
         </div>
-        <div className="peekMedia" style={{ aspectRatio: Math.min(1.8, Math.max(0.75, ratio)) }}>
+        <div ref={media} className="peekMedia" style={{ aspectRatio: Math.min(2.4, Math.max(0.75, ratio)) }}>
           <div
             className="slides"
             onScroll={(e) => {
               const n = Math.round(e.currentTarget.scrollLeft / e.currentTarget.clientWidth)
               if (n !== at && p.assets[n]) {
                 clock.current = 0
+                setLeft(undefined)
                 setAt(n)
               }
             }}
@@ -140,20 +180,30 @@ export function Peek({ p, reel, close }: { p: Post; reel?: Reel; close: () => vo
             {p.assets.map((item, n) => (
               <div className="slide" key={item.id} inert={n !== at}>
                 <button className="mediaBtn" aria-label="Buka postingan" onClick={open}>
-                  {Math.abs(n - at) < 2 && <Picture post={p} index={n} tile={video(item)} eager />}
-                  {n === at && plays && video(item) && <Inline a={item} clock={clock} filled={() => {}} />}
+                  {Math.abs(n - at) < 2 && (
+                    <Picture
+                      post={p}
+                      index={n}
+                      tile={video(item)}
+                      eager
+                      onRatio={n === at ? (next) => recordRatio(item, next) : undefined}
+                    />
+                  )}
+                  {n === at && plays && !nativePreview && video(item) && (
+                    <Inline
+                      a={item}
+                      clock={clock}
+                      filled={() => {}}
+                      onRatio={(next) => recordRatio(item, next)}
+                      onProgress={tick}
+                    />
+                  )}
                 </button>
               </div>
             ))}
           </div>
-          {len > 1 ? (
-            <span className="badge">
-              {at + 1}/{len}
-            </span>
-          ) : (
-            a.duration && <span className="badge">{fmt(a.duration)}</span>
-          )}
-          {plays && video(a) && (
+          {!hasSurface && badge && <span className="badge">{badge}</span>}
+          {plays && !nativePreview && video(a) && (
             <button
               className="sound"
               aria-label={muted ? 'Aktifkan suara' : 'Bisukan'}
@@ -181,11 +231,17 @@ export function Peek({ p, reel, close }: { p: Post; reel?: Reel; close: () => vo
           <Bookmark />
         </button>
         <SaveButton p={p} a={a} closePreview={leave} />
+        {hasSurface && video(a) && (
+          <button onClick={() => setMuted(!muted)}>
+            {muted ? 'Aktifkan suara' : 'Bisukan'}
+            {muted ? <VolumeX /> : <Volume2 />}
+          </button>
+        )}
         <button onClick={() => leave('/kreator/' + p.channel.id)}>
           Lihat profil
           <UserRound />
         </button>
-        <button onClick={open}>
+        <button onClick={open} aria-label={video(a) ? 'Buka video' : undefined}>
           Buka
           <Maximize2 />
         </button>

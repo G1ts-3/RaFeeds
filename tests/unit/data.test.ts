@@ -4,7 +4,8 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { openDB } from 'idb'
 import { channelsFor, database, movedIds, namespace, replacePosts, page, closeDB } from '../../src/data/db'
 import { fixture } from '../../src/data/demo'
-import { resume, match, mergeMarks, storyRings, type Post, type Scope } from '../../src/domain/model'
+import { fmt, resume, match, mergeMarks, storyRings, type Post, type Scope } from '../../src/domain/model'
+import { collectFaces } from '../../src/data/faces'
 import {
   guessed,
   legacy,
@@ -139,6 +140,170 @@ describe('Data demo', () => {
   })
 })
 describe('D01 D02 S02 · aturan impor', () => {
+  it('V05 · MKV terdeteksi dengan MIME standar atau generik dan tetap mengikuti pola kanal', () => {
+    const yt = {
+      ...row('ytmkv'),
+      name: 'yt_post_Kanal Satu_sabtu_12-12-2026_Uji MKV.MKV',
+      mimeType: 'application/octet-stream',
+      size: '9663676416',
+    }
+    const live = { ...row('live'), name: 'sr_live_nara_sabtu_12-12-2026.mkv', mimeType: 'video/matroska' }
+    const invalid = { ...row('invalid'), name: 'x.mkv', mimeType: 'image/jpeg' }
+    const posts = assemble([yt, live, invalid]).posts
+    expect(posts).toHaveLength(2)
+    expect(posts.find((p) => p.assets[0].id === yt.id)).toMatchObject({
+      caption: 'Uji MKV',
+      channel: { name: 'Kanal Satu', platform: 'youtube' },
+      assets: [{ mime: 'video/x-matroska', size: '9663676416' }],
+    })
+    expect(posts.find((p) => p.assets[0].id === live.id)).toMatchObject({ kind: 'live' })
+  })
+  it('YouTube memakai nama kanal dan judul lengkap, termasuk spasi dan angka', () => {
+    expect(legacy('yt_post_NamaChannel_sabtu_12-12-2026_Judul Konser.mp4')).toEqual({
+      platform: 'youtube',
+      kind: 'post',
+      handle: 'NamaChannel',
+      caption: 'Judul Konser',
+      date: '2026-12-12',
+      copy: '',
+    })
+    expect(legacy('YT_post_Nama Kanal_東京 & Co._sabtu_12-12-2026_02_Konser Malam (Live).MP4')).toMatchObject(
+      {
+        handle: 'Nama Kanal_東京 & Co.',
+        caption: '02_Konser Malam (Live)',
+      },
+    )
+    const numeric = legacy('yt_post_Kanal Satu_sabtu_12-12-2026_007.mp4')
+    expect(numeric?.caption).toBe('007')
+    expect(numeric?.slide).toBeUndefined()
+    expect(legacy('yt_post_Kanal Satu_minggu_12-12-2026_Konser.mp4')).toBeUndefined()
+    expect(legacy('yt_post_Kanal Satu_sabtu_31-02-2026_Konser.mp4')).toBeUndefined()
+    expect(legacy('ig_post_Kanal Satu_sabtu_12-12-2026_Konser.mp4')).toBeUndefined()
+    expect(guessed('yt_post_Kanal Satu_12-12-2026_Konser Malam.mp4')).toMatchObject({
+      platform: 'youtube',
+      handle: 'Kanal Satu',
+      caption: 'Konser Malam',
+    })
+    expect(
+      parseMetadata(
+        JSON.stringify({
+          ...seed,
+          platform: 'youtube',
+          creator: { handle: 'Kanal Satu' },
+          assets: [{ index: 0, mimeType: 'video/mp4', fileId: 'konser', durationMs: 14400000 }],
+        }),
+      )?.platform,
+    ).toBe('youtube')
+    expect(parseMetadata(JSON.stringify({ ...seed, platform: 'lain' }))).toBeUndefined()
+  })
+  it('D09 · awalan yt_post_ tidak menjadi bagian nama kanal atau memecah kanal yang sama', () => {
+    const title = 'Judul yt_post_tetap'
+    const movie = (id: string, name: string) => ({ ...row(id), name, mimeType: 'video/mp4' })
+    const normal = movie('normal', 'yt_post_usrname_sabtu_12-12-2026_' + title + '.mp4')
+    const twice = movie('twice', 'yt_post_YT_POST_usrname_sabtu_12-12-2026_' + title + '.mp4')
+    const short = movie('short', 'yt_post_yt_post_usrname.mp4')
+    const meta = {
+      ...sidecar,
+      metadata: parseMetadata(
+        JSON.stringify({
+          ...seed,
+          platform: 'youtube',
+          creator: { handle: 'yt_post_usrname', name: 'yt_post_Nama Kanal' },
+          assets: [{ index: 0, mimeType: 'video/mp4', fileId: 'metaMovie' }],
+        }),
+      ),
+    }
+    const { posts } = assemble([normal, twice, short, meta, movie('metaMovie', 'konser.mp4')])
+    expect(posts).toHaveLength(4)
+    expect(new Set(posts.map((p) => p.channel.handle))).toEqual(new Set(['usrname']))
+    expect(new Set(posts.map((p) => p.channel.id)).size).toBe(1)
+    expect(posts.find((p) => p.assets[0].id === 'metaMovie')?.channel.name).toBe('Nama Kanal')
+    expect(legacy(twice.name)).toMatchObject({ handle: 'usrname', caption: title })
+    expect(guessed(short.name).handle).toBe('usrname')
+    expect(guessed('yt_post_usrname.mp4').handle).toBe('usrname')
+    expect(legacy('ig_post_yt_post_usrname_sabtu_12-12-2026.jpg')?.handle).toBe('yt_post_usrname')
+    expect(legacy('yt_post_Nama_yt_post_Kanal_sabtu_12-12-2026_Konser.mp4')?.handle).toBe(
+      'Nama_yt_post_Kanal',
+    )
+  })
+  it('D09 · dua file bernama sama tetap satu kanal, garis bawah dan emoji tidak hilang', () => {
+    const files = ['nara', 'nara', 'bima_kota'].map((name, i) => ({
+      ...row('video' + i),
+      name: 'yt_post_' + name + '_jumat_01-01-2027_' + (i === 2 ? 'Wisata sore 🇰🇷✅' : 'Ke taman') + '.mp4',
+      mimeType: 'video/mp4',
+    }))
+    const { posts } = assemble(files)
+    expect(posts.map((p) => p.channel.name)).toEqual(['nara', 'nara', 'bima_kota'])
+    expect(posts[0].channel.id).toEqual(posts[1].channel.id)
+    expect(posts[0].id).not.toEqual(posts[1].id)
+    expect(posts[2].caption).toBe('Wisata sore 🇰🇷✅')
+  })
+  it('D09 · foto kanal YouTube hanya berlaku untuk kanal dan sumber Drive yang cocok', () => {
+    const video = (id: string, name: string, root = 'root') => ({
+      ...row(id),
+      name: 'yt_post_' + name + '_jumat_01-01-2027_Konser.mp4',
+      mimeType: 'video/mp4',
+      roots: [root],
+    })
+    const photo = (id: string, name: string, roots = ['root']) => ({
+      ...row(id),
+      name,
+      roots,
+      size: '3200',
+      imageMediaMetadata: { width: 128, height: 128 },
+    })
+    const { posts } = assemble([
+      video('channel', 'Kanal Satu'),
+      video('otherRoot', 'Kanal Satu', 'rk2'),
+      video('missingPhoto', 'Kanal Dua'),
+      photo('sameHandleIG', 'ig_post_Kanal_Satu_jumat_01-01-2027.jpg'),
+      photo('correct', 'yt_avatar_kanal satu.jpg'),
+      photo('wrong', 'yt_avatar_kanal dua.jpg', ['rk2']),
+    ])
+    expect(posts).toHaveLength(4)
+    const avatar = (id: string) => posts.find((p) => p.assets[0].id === id)?.channel.avatarAsset?.id
+    expect(avatar('channel')).toBe('correct')
+    expect(avatar('otherRoot')).toBeUndefined()
+    expect(avatar('missingPhoto')).toBeUndefined()
+    expect(avatar('sameHandleIG')).toBe('sameHandleIG')
+  })
+  it('YouTube masuk pencarian, filter dan antrean foto kanal publik', async () => {
+    const db = await database(scope('youtube'))
+    try {
+      const movie: NodeRow = {
+        ...row('konser'),
+        mimeType: 'video/mp4',
+        size: '9663676416',
+        videoMediaMetadata: { width: 1920, height: 1080, durationMillis: '14405000' },
+        name: 'yt_post_Studio_sabtu_12-12-2026_Konser Malam.mp4',
+      }
+      const { posts } = assemble([movie, { ...row('foto'), name: 'ig_post_Studio_sabtu_12-12-2026.jpg' }])
+      await replacePosts(db, posts)
+      const { items } = await page(db, {
+        mode: 'feed',
+        platform: 'youtube',
+        type: 'Video',
+        q: 'konser malam',
+      })
+      expect(items).toHaveLength(1)
+      const [p] = items
+      expect(p.kind).toBe('post')
+      expect(p.assets[0].size).toBe('9663676416')
+      expect(fmt(p.assets[0].duration!)).toBe('4:00:05')
+      expect((await page(db, { channels: [p.channel.id] })).items.map((item) => item.id)).toEqual([p.id])
+      expect(await db.count('channels')).toBe(2)
+      const fetch = vi.fn(async () => Response.json({ status: 'fresh' }))
+      vi.stubGlobal('fetch', fetch)
+      vi.stubGlobal('document', { hidden: false })
+      vi.stubGlobal('navigator', { onLine: true })
+      await collectFaces([p.channel], new AbortController().signal, () => {})
+      expect(fetch).toHaveBeenCalledExactlyOnceWith('/faces/get?p=youtube&h=Studio', {
+        signal: expect.any(AbortSignal),
+      })
+    } finally {
+      await closeDB(db, true)
+    }
+  })
   it('validasi kalender dan handle', () => {
     expect(legacy('tt_post_nara_kota_sabtu_12-12-2026.mp4')?.handle).toBe('nara_kota')
     expect(legacy('ig_story_nara.kota_jumat_11-12-2026.jpg')?.kind).toBe('story')

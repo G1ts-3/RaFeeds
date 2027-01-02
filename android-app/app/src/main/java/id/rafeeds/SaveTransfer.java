@@ -66,7 +66,7 @@ final class SaveTransfer {
     }
 
     /** Drive boleh mengirim sebagian rentang, tetapi posisi dan ukuran file harus tetap cocok. */
-    private long rangeLimit(HttpURLConnection c, long from) throws InvalidRange {
+    static long rangeLimit(HttpURLConnection c, long from, long size) throws InvalidRange {
         Matcher range = RANGE.matcher(String.valueOf(c.getHeaderField("Content-Range")));
         if (range.matches() && range.group(1).equals(Long.toString(from))
                 && range.group(3).equals(Long.toString(size))) {
@@ -93,7 +93,7 @@ final class SaveTransfer {
                         int status = c.getResponseCode();
                         if (status == 200) throw new InvalidRange();
                         if (status != 206) throw new IOException("HTTP " + status);
-                        limit = rangeLimit(c, done);
+                        limit = rangeLimit(c, done, size);
                         in = c.getInputStream();
                     }
                     n = in.read(b, 0, (int) Math.min(b.length, limit - done));

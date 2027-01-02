@@ -4,10 +4,12 @@ export const platforms = {
   x: 'X',
   showroom: 'SHOWROOM',
   idn: 'IDN',
+  youtube: 'YouTube',
   lain: 'Lainnya',
 } as const
 export type Platform = keyof typeof platforms
 export type Kind = 'story' | 'live' | 'post' | 'short'
+export const matroska = 'video/x-matroska'
 export interface Channel {
   id: string
   platform: Platform
@@ -21,6 +23,8 @@ export interface Channel {
   /** Nama kanal ditebak dari nama file, jadi foto profil publiknya tidak dicari. */
   guess?: boolean
 }
+/** Nama kanal YouTube di nama berkas belum tentu berupa @handle. */
+export const channelLabel = (c: Channel) => (c.platform === 'youtube' ? c.handle : '@' + c.handle)
 export interface Asset {
   id: string
   mime: string
@@ -28,6 +32,8 @@ export interface Asset {
   width?: number
   height?: number
   duration?: number
+  /** Video satuan yang dimulai atas ketukan dan mendukung lanjut menonton. */
+  longForm?: true
   size?: string
   preview?: string
   local?: string
@@ -170,4 +176,9 @@ export function storyRings(items: Post[], groups: string[][], seen: (p: Post) =>
   return [...rings.values()]
     .map((ring) => ({ p: ring.find((p) => !seen(p)) ?? ring[0], seen: ring.every(seen) }))
     .sort((a, b) => Number(a.seen) - Number(b.seen))
+}
+export function mediaRatio(p: Pick<Post, 'kind' | 'channel'>, a?: Pick<Asset, 'width' | 'height'>, fallback = 1) {
+  if (a?.width && a?.height) return a.width / a.height
+  if (p.kind === 'live' || (p.channel.platform === 'youtube' && p.kind !== 'short')) return 16 / 9
+  return fallback
 }

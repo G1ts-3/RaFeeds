@@ -218,13 +218,21 @@ test('F09 · ketuk memperbesar, video fokus berputar, acak, urut, foto profil', 
   await p.goBack()
   await expect(p).toHaveURL(/4173\/$/)
   if (await videoSupport(p)) {
+    const clip = p.locator('[data-post=C]')
+    const total = await clip.locator('.badge').innerText()
     const card = p.locator('article:has(.playBadge)').first()
     await card.locator('.frame').evaluate((el) => el.scrollIntoView({ block: 'center' }))
     await expect(p.locator('video.inline')).toHaveCount(1)
     await expect
       .poll(() => p.locator('video.inline').evaluate((v: HTMLVideoElement) => (v.muted ? v.currentTime : 0)))
       .toBeGreaterThan(0)
+    await clip.locator('.frame').evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    await expect
+      .poll(() => clip.locator('video.inline').evaluate((v: HTMLVideoElement) => v.currentTime))
+      .toBeGreaterThan(1.1)
+    await expect(clip.locator('.badge')).not.toHaveText(total)
     await p.evaluate(() => scrollTo(0, 0))
+    await expect(clip.locator('.badge')).toHaveText(total)
   }
   await tab(p, 'Jelajah')
   const list = () => p.locator('.tile:visible').evaluateAll((t) => t.map((a) => a.getAttribute('href')))
@@ -285,7 +293,8 @@ test('F10 · tahan postingan di Jelajah dan profil membuka pratinjau', async ({ 
     await hold('C')
     await expect
       .poll(() => box.locator('video').evaluate((v: HTMLVideoElement) => v.currentTime))
-      .toBeGreaterThan(0)
+      .toBeGreaterThan(1.05)
+    await expect(box.locator('.badge')).toHaveText(/^00:0[0-7]$/)
     await p.keyboard.press('Escape')
     await expect(p.locator('video')).toHaveCount(0)
   }
@@ -466,4 +475,56 @@ test('Logo baru dan animasi pembuka hanya berjalan saat pertama buka', async ({ 
   await p.emulateMedia({ reducedMotion: 'reduce' })
   await p.reload()
   await expect(launch).toHaveCount(0)
+})
+
+test('Filter Jelajah tidak meninggalkan tepi hijau saat lepas fokus', async ({ page: p, browserName }) => {
+  await demo(p)
+  await tab(p, 'Jelajah')
+  await button(p, 'Filter').click()
+  const dlg = p.getByRole('dialog', { name: 'Filter Jelajah' })
+  await expect(dlg).toBeVisible()
+  const from = dlg.getByLabel('Dari')
+  const to = dlg.getByLabel('Sampai')
+  const outlineStyle = (loc: ReturnType<typeof dlg.locator>) =>
+    loc.evaluate((el) => getComputedStyle(el).outlineStyle)
+
+  // Sentuhan pada tanggal maupun setelah pengisian tidak menampilkan ring fokus hijau menetap.
+  await from.tap()
+  expect(await outlineStyle(from)).toBe('none')
+  await from.fill('2026-12-10')
+  await expect.poll(() => from.evaluate((el) => el === document.activeElement)).toBe(false)
+  expect(await outlineStyle(from)).toBe('none')
+
+  // Mengetuk ruang non-kontrol (judul panel atau sela baris) langsung melepas fokus tanpa menutup dialog.
+  await to.tap()
+  expect(await outlineStyle(to)).toBe('none')
+  if (browserName === 'chromium') {
+    const rowBox = (await dlg.locator('.filterRow').nth(3).boundingBox())!
+    const labelBox = (await dlg.locator('.filterRow').nth(3).locator('label').boundingBox())!
+    const toBox = (await to.boundingBox())!
+    await p.touchscreen.tap((labelBox.x + labelBox.width + toBox.x) / 2, rowBox.y + rowBox.height / 2)
+    await expect.poll(() => to.evaluate((el) => el === document.activeElement)).toBe(false)
+    await to.tap()
+  }
+  const head = (await dlg.locator('.filterHeading h2').boundingBox())!
+  await p.touchscreen.tap(head.x + 12, head.y + 12)
+  await expect.poll(() => to.evaluate((el) => el === document.activeElement)).toBe(false)
+  expect(await outlineStyle(to)).toBe('none')
+
+  if (browserName === 'chromium') {
+    const plat = dlg.getByLabel('Platform')
+    await plat.tap()
+    await p.keyboard.press('Escape')
+    expect(await outlineStyle(plat)).toBe('none')
+  }
+
+  // Navigasi keyboard tetap menampilkan ring fokus jelas lalu hilang lagi saat disentuh.
+  await dlg.getByRole('button', { name: 'Selesai' }).focus()
+  await p.keyboard.press('Tab')
+  const plat = dlg.getByLabel('Platform')
+  await expect(plat).toBeFocused()
+  expect(await outlineStyle(plat)).toBe('solid')
+  await p.touchscreen.tap(head.x + 12, head.y + 12)
+  await expect.poll(() => plat.evaluate((el) => el === document.activeElement)).toBe(false)
+  expect(await outlineStyle(plat)).toBe('none')
 })

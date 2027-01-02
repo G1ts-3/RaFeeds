@@ -1,7 +1,7 @@
 import {
   folder,
   isSidecar,
-  media,
+  mediaFile,
   parseMetadata,
   readable,
   validId,
@@ -44,9 +44,7 @@ const allowed = (r: FileRow) =>
   validId.test(r.id) &&
   !r.trashed &&
   !r.driveId &&
-  (r.mimeType === folder ||
-    media.test(r.mimeType) ||
-    (isSidecar(r.name) && r.mimeType === 'application/json'))
+  (r.mimeType === folder || mediaFile(r) || (isSidecar(r.name) && r.mimeType === 'application/json'))
 /** Folder yang sama dan masih di tempat yang sama. */
 const settled = (a: FileRow, b: FileRow) =>
   a.id === b.id &&

@@ -4,7 +4,7 @@ import { ImageOff, Film, Music, Play, ExternalLink } from 'lucide-react'
 import { useCore, useFace } from '../app/session'
 import type { Source } from '../data/db'
 import { faceKey, faceUrl } from '../data/faces'
-import { audio, video, type Asset, type Channel, type Post } from '../domain/model'
+import { audio, channelLabel, matroska, video, type Asset, type Channel, type Post } from '../domain/model'
 
 const avatarCache = new WeakMap<Source, Map<string, Promise<string>>>()
 
@@ -98,9 +98,15 @@ export function useAvatar(channel: Channel) {
   }, [source, face, channel.avatar, asset, key])
   return face || channel.avatar || (state.key === key ? state.src : undefined)
 }
-export function useMedia(asset: Asset | undefined, enabled = true, preview = false, width?: number) {
+export function useMedia(
+  asset: Asset | undefined,
+  enabled = true,
+  preview = false,
+  width?: number,
+): { src?: string; error?: string; nativeMkv?: boolean } {
   const { source } = useCore()
   const [state, set] = useState<{ src?: string; error?: string; key?: string }>({})
+  const nativeMkv = !preview && asset?.mime === matroska && !!source.mkvSurface
   // Membaca ulang indeks membuat objek baru. Pertahankan aliran bila sumber dan versi masih sama.
   const current = useEffectEvent(() => asset)
   const key =
@@ -110,6 +116,7 @@ export function useMedia(asset: Asset | undefined, enabled = true, preview = fal
       asset.version,
       asset.mime,
       asset.size,
+      asset.longForm,
       preview && asset.preview,
       asset.local,
       preview,
@@ -117,7 +124,7 @@ export function useMedia(asset: Asset | undefined, enabled = true, preview = fal
     ])
   useEffect(() => {
     const asset = current()
-    if (!asset || !enabled) return
+    if (!asset || !enabled || nativeMkv) return
     const controller = new AbortController()
     let release: (() => void) | undefined
     source
@@ -139,7 +146,8 @@ export function useMedia(asset: Asset | undefined, enabled = true, preview = fal
       controller.abort()
       release?.()
     }
-  }, [source, enabled, preview, width, key])
+  }, [source, enabled, preview, width, key, nativeMkv])
+  if (nativeMkv) return { nativeMkv }
   return state.key === key && enabled ? state : {}
 }
 export function useVisible(ref: RefObject<HTMLElement | null>, visible?: () => void) {
@@ -217,12 +225,14 @@ export function Picture({
   tile = false,
   eager = false,
   full: wanted,
+  onRatio,
 }: {
   post: Post
   index?: number
   tile?: boolean
   eager?: boolean
   full?: boolean
+  onRatio?: (ratio: number) => void
 }) {
   const here = useLocation().pathname,
     full = wanted ?? here.startsWith('/post/')
@@ -259,8 +269,8 @@ export function Picture({
     (index + 1) +
     ' dari ' +
     post.assets.length +
-    ', @' +
-    post.channel.handle
+    ', ' +
+    channelLabel(post.channel)
   return (
     <span ref={ref} className="picture">
       {sound ? (
@@ -271,7 +281,12 @@ export function Picture({
       ) : src && !broken ? (
         <img
           className={(tile ? 'cover ' : '') + (direct ? (shown ? 'fade in' : 'fade') : '')}
-          onLoad={() => show(true)}
+          onLoad={(e) => {
+            show(true)
+            const img = e.currentTarget
+            if (onRatio && img.naturalWidth > 0 && img.naturalHeight > 0)
+              onRatio(img.naturalWidth / img.naturalHeight)
+          }}
           alt={desc}
           src={src}
           onError={() => {

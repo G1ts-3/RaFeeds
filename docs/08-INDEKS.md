@@ -47,9 +47,15 @@ tw_post_bima_sabtu_12-12-2026.jpg
 ig_story_nara.kota_jumat_11-12-2026.jpg
 sr_live_nara_kota_kamis_10-12-2026.mp4
 ig_post_nara.kota_sabtu_12-12-2026_02_Kenangan sore.jpg
+yt_post_Nama Kanal_sabtu_12-12-2026_Judul Konser.mp4
 ```
 
-- Pisahkan ekstensi terakhir. Kenali platform `tt`, `tw`, `ig`, `sr` dan `idn`. Pemetaan awal tipe `post`, `story`, `reel` dan `live`. Simpan versi asli untuk audit lokal.
+- Pisahkan ekstensi terakhir. Kenali platform `tt`, `tw`, `ig`, `sr`, `idn` dan `yt`. Pemetaan awal tipe `post`, `story`, `reel` dan `live`. Simpan versi asli untuk audit lokal.
+- YouTube memakai pola khusus `yt_post_{kanal}_{hari}_{dd-mm-yyyy}_{judul}.mp4`. Kanal dan judul boleh mengandung spasi dan garis bawah. Pertahankan angka di judul, termasuk jika seluruh judul berupa angka. Satu video menjadi satu postingan.
+- Awalan `yt_post_` di awal nama kreator YouTube dibuang, termasuk bila berulang atau terbawa dari metadata pendamping. Misalnya `yt_post_yt_post_usrname_sabtu_12-12-2026_Konser.mp4` masuk kanal `usrname`. Pertahankan teks serupa di tengah nama, di judul dan di akun platform lain.
+- Indeks versi 10 memperbaiki nama kanal yang masih berawalan `yt_post_` dari indeks 8 dan 9 saat membuka arsip tersimpan. Jika metadata lokal lengkap dan sumbernya cocok, perbaikan berjalan sebelum tampilan pertama tanpa menunggu jaringan. ID kanal lama dipakai lagi bila kanal dengan nama bersih belum ada di sumber itu. ID postingan tunggal tetap mengikuti ID file Drive.
+- Indeks versi 11 mengenali foto `yt_avatar_{nama kanal}.jpg` (atau PNG, WebP, AVIF, HEIC, GIF) dari folder sumber yang sama. Ini cadangan bila foto publik tidak tersedia. Di Android, foto publik memakai halaman kanal resmi. Jika handle dibentuk dengan menghapus pemisah dari nama arsip, judul kanal publik harus cocok. Pengambilan mengikuti pengaturan **Foto profil dari media sosial** dan **Hemat data**.
+- Versi tipe media 2 memindai ulang folder sumber satu kali agar MKV yang sebelumnya terlewat masuk indeks. MIME Matroska dan MIME generik `application/octet-stream` diterima untuk nama yang berakhiran `.mkv`. ID postingan lama tetap mengikuti rute yang sudah disimpan.
 - Validasi tanggal termasuk tahun kabisat, nama hari Indonesia dan handle nonkosong. Pisahkan hari serta tanggal terakhir lebih dulu. Handle dapat berisi titik atau underscore. Jangan potong ekstensi di tengah handle.
 - Utamakan metadata tepercaya. Nama yang tidak konsisten diberi keyakinan rendah, gunakan waktu Drive dengan label jelas atau masukkan ke **Tinjau file**. Jangan menebak nomor slide dari digit username, akhiran `(1)` atau kedua file yang berdekatan. Sejak v0.9.0, atas permintaan pemilik, file berakhiran `(1)` tampil sebagai postingan sendiri kecuali nama asal dan ukurannya sama, dan file di luar pola memakai kanal dari nama filenya tanpa pencarian ke media sosial. Sejak v0.12.1, nama bawaan unduhan Telegram masuk satu kanal `Telegram`, dan file yang masuk selama pemindaian penuh disusulkan dari catatan perubahan. Pohon hanya dibaca ulang bila ada folder baru, pindah atau hilang.
 - Tanpa bukti jenis konten, foto bisa masuk sebagai gambar dan video masuk kategori video umum. Bedakan klip pendek dari live menggunakan metadata. Durasi tidak cukup untuk menyebut suatu file live.

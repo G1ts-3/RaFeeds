@@ -79,7 +79,8 @@ Gunakan satu berkas `rk-post-<id-aman>.v1.json` per postingan dan akun tujuan. I
         "x",
         "tiktok",
         "showroom",
-        "idn"
+        "idn",
+        "youtube"
       ]
     },
     "kind": {
@@ -143,7 +144,7 @@ Gunakan satu berkas `rk-post-<id-aman>.v1.json` per postingan dan akun tujuan. I
           },
           "mimeType": {
             "type": "string",
-            "pattern": "^(image/(jpeg|png|webp|avif|heic|gif)|video/(mp4|webm|quicktime))$"
+            "pattern": "^(image/(jpeg|png|webp|avif|heic|gif)|video/(mp4|webm|quicktime|x-matroska|matroska))$"
           },
           "previewFileId": {
             "type": "string",

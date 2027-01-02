@@ -48,6 +48,21 @@ Bila disetujui, pakai alur otorisasi server resmi dengan secret di server, sesi 
 - Posisi dikirim sebagai `from` dan `length` di alamat `/media`, bukan header Range, karena WebView menghitung panjang respons dengan bilangan 2 GB.
 - Di web, format TS dan FLV masih dibuka lewat Drive. Audio memakai pemutar video dengan sampul.
 
+## Video YouTube dari Drive
+
+- Video `yt_post` tetap berupa postingan. Beranda dan pratinjau tekan lama memakai thumbnail. Pemutaran dimulai saat dibuka, dengan pencatatan posisi seperti rekaman panjang. Sumbernya tetap Drive. Pemutar MP4 memakai dekoder perangkat tanpa melalui remux TS atau FLV.
+- Di Android, mulai ukuran 2 GiB, panjang video melampaui batas `int` pada `InputStream.available()`. Elemen video memakai alamat lokal acak. Service worker khusus APK meneruskan Range ke halaman pemilik, yang memeriksa sesi dan versi lalu mengalirkan respons sesuai permintaan pemutar. Hanya skrip bawaan APK yang boleh menjadi worker video. Tidak ada token, ID Drive atau cache video di worker.
+- `largeMp4.ts` meminta maksimal 16 MiB tiap kali melalui `from` dan `length`. Java menghitung posisi absolut dengan `long` dan memeriksa respons 206, `Content-Range` serta MIME. `RangeStream` hanya melihat panjang potongan. Tutup pemutar atau pindah posisi untuk membatalkan aliran yang ditinggalkan. Tidak perlu membuat Blob berukuran penuh atau memperbesar cache media.
+- Web biasa mempertahankan batas 8 MiB untuk Blob dan menawarkan **Buka di Drive** untuk video besar. Uji di WebView HP tetap diperlukan untuk codec dan seek video panjang.
+
+## Video MKV di Android
+
+- Ketuk kartu MKV untuk memutar di layar video RaFeeds. Media3 memakai ekstraktor Matroska, dengan permukaan video di dalam area media. Panah kembali, menu bawah, posisi video dan gestur geser tetap dikendalikan oleh RaFeeds. Android memilih track dan dekoder yang tersedia. Browser biasa menyediakan **Buka di Drive**.
+- Viewer memeriksa sumber, metadata, versi dan izin baca file sebelum membuka pemutar. Sumber data Media3 mengambil byte dari Drive dengan jendela 2 MiB dan posisi 64-bit. Java memeriksa respons 206, `Content-Range` dan MIME. Ekstraktor dapat membaca indeks seek di ujung file dan kembali ke awal tanpa harus memindai klaster berurutan. Pindah postingan, menutup pratinjau atau menyembunyikan RaFeeds menghentikan pemutar yang sedang aktif.
+- Tekan-tahan kartu MKV atau YouTube MP4 untuk pratinjau bergerak. Media3 membaca Matroska atau MP4 dari Drive dengan permintaan rentang dan menempatkan permukaan di area kartu. WebView tetap menerima ketukan. Kontrol suara dan buka layar penuh berada di bawah gambar. Pratinjau mengikuti Hemat data dan preferensi gerakan, serta dihentikan saat ditutup atau dibuka penuh.
+- Layar geser MKV mengukur area tengah untuk permukaan Media3. Toolbar, keterangan, aksi dan bilah waktu punya ruang tersendiri. Permukaan disembunyikan ketika dialog RaFeeds terbuka.
+- Kemampuan seek mengikuti indeks pada kontainer. MKV dengan codec atau profil yang tidak didukung perangkat bisa gagal diputar. **Unduh** menyimpan MKV asli.
+
 ## Unduhan ke perangkat (v0.13.0)
 
 - `SaveGate` menerima ID file saja. Nama, tipe, ukuran dan MD5 dibaca dari Drive, lalu file ditulis ke MediaStore. `DownloadManager` tidak dipakai karena menyimpan header token di basis datanya.
@@ -74,9 +89,10 @@ Bila disetujui, pakai alur otorisasi server resmi dengan secret di server, sesi 
 Untuk menguji tanpa akun Google atau HP, jalankan dari akar repo dengan JDK 17 atau lebih baru.
 
 ```sh
-javac -encoding UTF-8 --release 17 -d .tmp/verify-013/jvm android-app/app/src/main/java/id/rafeeds/SaveTransfer.java tests/android/SaveTransferTest.java
-java -cp .tmp/verify-013/jvm id.rafeeds.SaveTransferTest
-npm test -- tests/unit/remux.test.ts
+javac -encoding UTF-8 --release 17 -d .tmp/verify-yt/jvm android-app/app/src/main/java/id/rafeeds/SaveTransfer.java android-app/app/src/main/java/id/rafeeds/RangeStream.java tests/android/SaveTransferTest.java tests/android/LargeMediaTest.java
+java -Xmx32m -cp .tmp/verify-yt/jvm id.rafeeds.SaveTransferTest
+java -Xmx32m -cp .tmp/verify-yt/jvm id.rafeeds.LargeMediaTest
+npm test -- tests/unit/remux.test.ts tests/unit/largeMp4.test.ts
 ```
 
 ## Anggaran awal yang harus diukur

@@ -566,7 +566,7 @@ test('F16 · video dari Beranda digulir tanpa pindah menu, tepi layar bersih', a
   await page.locator('[data-post=G] .mediaBtn').tap()
   await expect(page).toHaveURL(/lihat\/G$/)
   await expect(page.locator('main[data-at=on] .panel.on h2')).toHaveText('Beranda')
-  await expect(page.locator('nav')).toHaveCount(0)
+  await expect(page.getByRole('navigation').getByRole('link', { name: 'Beranda' })).toBeVisible()
   const v = page.locator('video')
   await expect.poll(() => v.evaluate((el: HTMLVideoElement) => el.currentTime)).toBeGreaterThan(0)
   // Turun sampai ujung lalu naik lagi: semua isinya video dan selalu hanya satu yang terpasang.

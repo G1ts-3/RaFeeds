@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react'
-import { Camera } from 'lucide-react'
+import { useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useArrived } from '../ui/swipe'
+import { useOverlay } from '../ui/overlay'
 import { makeFace } from '../ui/media'
 import { Link, useLocation } from 'react-router'
 import {
@@ -14,10 +14,16 @@ import {
   Bookmark,
   History,
   Trash2,
+  Globe2,
+  UserRound,
+  CalendarDays,
+  FolderOpen,
+  Camera,
+  ChevronsUpDown,
 } from 'lucide-react'
-import { type Filter, type Channel, normalized, platforms } from '../domain/model'
+import { type Filter, type Channel, channelLabel, normalized, platforms } from '../domain/model'
 import { useMarks, usePost, useRemember, useRows, useSession, isDrive } from '../app/session'
-import { Avatar, Dialog, Header, Empty, Pager, RefreshButton } from '../ui/common'
+import { Avatar, Dialog, Header, Empty, Pager, PlatformLabel, RefreshButton } from '../ui/common'
 import { Picture } from '../ui/media'
 import { Card, Continue, Grid, useClips } from './feed'
 function Types({ active, set, types }: { active?: string; set: (type: string) => void; types?: string[] }) {
@@ -33,6 +39,37 @@ function Types({ active, set, types }: { active?: string; set: (type: string) =>
     </div>
   )
 }
+function FilterRow({
+  id,
+  icon,
+  label,
+  children,
+}: {
+  id: string
+  icon: ReactNode
+  label: string
+  children: ReactNode
+}) {
+  return (
+    <div className="filterRow">
+      <label htmlFor={id}>
+        <i className="filterIcon" aria-hidden="true">
+          {icon}
+        </i>
+        {label}
+      </label>
+      {children}
+    </div>
+  )
+}
+function ExploreFilters({ close, children }: { close: () => void; children: ReactNode }) {
+  const back = useOverlay(close)
+  return (
+    <Dialog title="Filter Jelajah" close={() => back()} variant="filter">
+      {children}
+    </Dialog>
+  )
+}
 export function Explore() {
   const { channels, source, mix, order, setOrder } = useSession(),
     location = useLocation()
@@ -40,7 +77,7 @@ export function Explore() {
     'filters',
     location.state?.channel ? { channels: [location.state.channel] } : {},
   )
-  const [show, setShow] = useRemember('show', false),
+  const [show, setShow] = useState(false),
     // Hasil pencarian teks lebih mudah dibaca urut tanggal.
     sort = filter.q && order === 'acak' ? 'baru' : order,
     way = useMemo(() => ({ order: sort, stamp: mix.explore }), [sort, mix.explore]),
@@ -58,12 +95,29 @@ export function Explore() {
       (!filter.platform || filter.platform === c.platform) &&
       (!query || normalized(c.name + ' @' + c.handle).includes(query)),
   )
+  const filterId = useId(),
+    typedFilter = useRef(false)
+  const finishControl = (el: HTMLElement) => {
+    const typing = typedFilter.current
+    typedFilter.current = false
+    const dlg = el.closest('dialog')
+    if (typing || dlg?.hasAttribute('data-kb')) return
+    // Setelah memilih tanggal/opsi lewat sentuhan atau klik, lepaskan fokus agar tepi fokus tidak tertinggal.
+    if (dlg instanceof HTMLElement) dlg.focus({ preventScroll: true })
+    else el.blur()
+  }
   const patch = (v: Filter) => apply({ ...filter, ...v })
   return (
     <>
       <Header title="Jelajah">
         <RefreshButton where="explore" />
-        <button aria-label="Filter" className="icon" aria-pressed={show} onClick={() => setShow(!show)}>
+        <button
+          aria-label="Filter"
+          className="icon"
+          aria-haspopup="dialog"
+          aria-expanded={show}
+          onClick={() => setShow(true)}
+        >
           <SlidersHorizontal />
         </button>
       </Header>
@@ -80,55 +134,107 @@ export function Explore() {
           />
         </label>
         {show && (
-          <div className="filters">
-            <label>
-              Platform
-              <select value={filter.platform ?? ''} onChange={(e) => patch({ platform: e.target.value })}>
-                <option value="">Semua platform</option>
-                {Object.entries(platforms).map(([k, n]) => (
-                  <option key={k} value={k}>
-                    {n}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Kanal
-              <select
-                value={filter.channels?.[0] ?? ''}
-                onChange={(e) => patch({ channels: e.target.value ? [e.target.value] : undefined })}
-              >
-                <option value="">Semua kanal</option>
-                {channels.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    @{c.handle}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Dari
-              <input
-                type="date"
-                value={filter.from ?? ''}
-                onChange={(e) => patch({ from: e.target.value })}
-              />
-            </label>
-            <label>
-              Sampai
-              <input type="date" value={filter.to ?? ''} onChange={(e) => patch({ to: e.target.value })} />
-            </label>
-            <label>
-              Sumber
-              <select value={filter.source ?? ''} onChange={(e) => patch({ source: e.target.value })}>
-                <option value="">Semua sumber</option>
-                <option value={isDrive(source) ? 'drive' : 'demo'}>{source.name}</option>
-              </select>
-            </label>
-            <button className="link" onClick={() => apply({})}>
+          <ExploreFilters close={() => setShow(false)}>
+            <div
+              className="filterFields"
+              onPointerDownCapture={() => {
+                typedFilter.current = false
+              }}
+              onKeyDownCapture={(e) => {
+                if (e.key !== 'Escape' && !e.metaKey && !e.ctrlKey && !e.altKey) typedFilter.current = true
+              }}
+            >
+              <div className="filterGroup">
+                <FilterRow id={`${filterId}-platform`} icon={<Globe2 />} label="Platform">
+                  <span className="iosSelectWrap" data-active={!!filter.platform}>
+                    <select
+                      id={`${filterId}-platform`}
+                      value={filter.platform ?? ''}
+                      onChange={(e) => {
+                        patch({ platform: e.target.value })
+                        finishControl(e.currentTarget)
+                      }}
+                    >
+                      <option value="">Semua platform</option>
+                      {Object.entries(platforms).map(([k, n]) => (
+                        <option key={k} value={k}>
+                          {n}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronsUpDown className="iosChevron" aria-hidden="true" />
+                  </span>
+                </FilterRow>
+                <FilterRow id={`${filterId}-channel`} icon={<UserRound />} label="Kanal">
+                  <span className="iosSelectWrap" data-active={!!filter.channels?.length}>
+                    <select
+                      id={`${filterId}-channel`}
+                      value={filter.channels?.[0] ?? ''}
+                      onChange={(e) => {
+                        patch({ channels: e.target.value ? [e.target.value] : undefined })
+                        finishControl(e.currentTarget)
+                      }}
+                    >
+                      <option value="">Semua kanal</option>
+                      {channels.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {channelLabel(c)}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronsUpDown className="iosChevron" aria-hidden="true" />
+                  </span>
+                </FilterRow>
+              </div>
+              <div className="filterGroup">
+                <FilterRow id={`${filterId}-from`} icon={<CalendarDays />} label="Dari">
+                  <input
+                    id={`${filterId}-from`}
+                    type="date"
+                    data-active={!!filter.from}
+                    value={filter.from ?? ''}
+                    onChange={(e) => {
+                      patch({ from: e.target.value })
+                      finishControl(e.currentTarget)
+                    }}
+                  />
+                </FilterRow>
+                <FilterRow id={`${filterId}-to`} icon={<CalendarDays />} label="Sampai">
+                  <input
+                    id={`${filterId}-to`}
+                    type="date"
+                    data-active={!!filter.to}
+                    value={filter.to ?? ''}
+                    onChange={(e) => {
+                      patch({ to: e.target.value })
+                      finishControl(e.currentTarget)
+                    }}
+                  />
+                </FilterRow>
+              </div>
+              <div className="filterGroup">
+                <FilterRow id={`${filterId}-source`} icon={<FolderOpen />} label="Sumber">
+                  <span className="iosSelectWrap" data-active={!!filter.source}>
+                    <select
+                      id={`${filterId}-source`}
+                      value={filter.source ?? ''}
+                      onChange={(e) => {
+                        patch({ source: e.target.value })
+                        finishControl(e.currentTarget)
+                      }}
+                    >
+                      <option value="">Semua sumber</option>
+                      <option value={isDrive(source) ? 'drive' : 'demo'}>{source.name}</option>
+                    </select>
+                    <ChevronsUpDown className="iosChevron" aria-hidden="true" />
+                  </span>
+                </FilterRow>
+              </div>
+            </div>
+            <button type="button" className="filterReset" onClick={() => apply({})}>
               Reset filter
             </button>
-          </div>
+          </ExploreFilters>
         )}
         {filter.channels && !show && (
           <button className="link" onClick={() => apply({})}>
@@ -180,7 +286,8 @@ function Sample({ c }: { c: Channel }) {
       {post && <Picture post={post} tile />}
       <b>{c.name}</b>
       <small>
-        {platforms[c.platform]} · @{c.handle}
+        <PlatformLabel platform={c.platform} />
+        {c.platform !== 'youtube' && ' · @' + c.handle}
       </small>
     </div>
   )
@@ -258,7 +365,7 @@ export function Profile({ id }: { id: string }) {
             aria-pressed={m.id === channel}
             onClick={() => setChannel(channel === m.id ? '' : m.id)}
           >
-            {platforms[m.platform]} · @{m.handle}
+            <PlatformLabel platform={m.platform} /> · {channelLabel(m)}
           </button>
         ))}
       </div>
@@ -286,7 +393,7 @@ export function Profile({ id }: { id: string }) {
       {face && (
         <Dialog title="Foto profil" close={() => setFace(false)}>
           <p>
-            Untuk {platforms[shown.platform]} · @{shown.handle}. Pilih foto profil aslinya dari galeri.
+            Untuk {platforms[shown.platform]} · {channelLabel(shown)}. Pilih foto profil aslinya dari galeri.
             Fotonya hanya disimpan di perangkat ini.
           </p>
           <label className="primary pick">
@@ -337,7 +444,7 @@ export function Profile({ id }: { id: string }) {
               <option value="">Pilih akun</option>
               {options.map((o) => (
                 <option key={o.id} value={o.id}>
-                  {platforms[o.platform]} · @{o.handle}
+                  {platforms[o.platform]} · {channelLabel(o)}
                 </option>
               ))}
             </select>

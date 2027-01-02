@@ -7,7 +7,7 @@
 <a href="https://github.com/G1ts-3/RaFeeds/releases/latest"><img src="assets/download.gif" alt="Unduh RaFeeds" width="420"></a>
 
 ![Android](https://img.shields.io/badge/ANDROID-8.0%2B-75E2BF?style=flat-square&labelColor=101315)
-![Versi](https://img.shields.io/badge/VERSI-0.14.0-FFC85A?style=flat-square&labelColor=101315)
+![Versi](https://img.shields.io/badge/VERSI-0.15.0-FFC85A?style=flat-square&labelColor=101315)
 ![React](https://img.shields.io/badge/REACT-19%20%2F%20TYPESCRIPT-7CC4FF?style=flat-square&labelColor=101315)
 ![Drive](https://img.shields.io/badge/GOOGLE%20DRIVE-HANYA%20DIBACA-FF9CC8?style=flat-square&labelColor=101315)
 
@@ -73,6 +73,9 @@ Belum punya arsip? Pilih **Coba demo** untuk melihat aplikasinya tanpa akun Goog
 - Video tampil utuh tanpa terpotong. Ada tombol untuk memenuhi layar kalau kamu lebih suka begitu.
 - Ikon mata menyembunyikan semua tombol dan keterangan, jadi hanya videonya yang terlihat.
 - Rekaman live panjang dialirkan langsung dari Drive dan bisa dilanjutkan dari posisi terakhir. Format MP4, TS, dan FLV didukung.
+- Video YouTube dari arsip RaKeepsake muncul di Beranda dan **Jelajah → Filter → Platform → YouTube**. Ketuk untuk memutar, lalu buka **Koleksi → Lanjut menonton** untuk melanjutkan. Aplikasi Android membaca MP4 besar per bagian langsung dari Drive.
+- Ketuk kartu MKV untuk langsung memutar di layar video RaFeeds atau tahan untuk melihat pratinjau bergerak. Geser untuk pindah ke video lain dalam daftar. Dukungan MKV tersedia di Android dan mengikuti codec perangkat.
+- Ketuk kartu MKV untuk langsung memutar di layar video RaFeeds atau tahan untuk melihat pratinjau bergerak. Geser untuk pindah ke video lain dalam daftar. Dukungan MKV tersedia di Android dan mengikuti codec perangkat.
 - Audio M4A dan MP3 juga bisa diputar, dengan filter **Audio** di Jelajah.
 
 **📥 Simpan ke HP**
@@ -85,7 +88,7 @@ Belum punya arsip? Pilih **Coba demo** untuk melihat aplikasinya tanpa akun Goog
 - Dari situ kamu bisa memberi favorit, menyimpan, membuka profil, atau membuka postingannya.
 
 **👤 Kreator**
-- Foto profil diambil dari halaman publik X, TikTok, Instagram, dan IDN. Akun yang tidak terbaca memakai gambar dari arsip.
+- Aplikasi Android mengambil foto profil publik X, TikTok, Instagram, IDN dan YouTube. Pada kanal YouTube, foto yang dipilih sendiri didahulukan. Jika foto publik tidak tersedia, RaFeeds bisa memakai foto `yt_avatar_{nama kanal}.jpg` dari folder sumber Drive yang sama.
 - File dengan nama di luar pola RaKeepsake dikelompokkan menurut nama filenya, tanpa mencari ke media sosial. Unduhan Telegram yang namanya hanya nomor masuk kanal **Telegram**.
 - Foto profil bisa diganti sendiri dari galeri, dan beberapa akun milik orang yang sama bisa digabung.
 

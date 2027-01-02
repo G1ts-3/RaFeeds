@@ -61,7 +61,7 @@ export function GlassNav({
     },
     [seen],
   )
-  const unfold = useRef<(stay?: boolean) => void>(() => {}),
+  const unfold = useRef<(stay?: boolean, fold?: boolean) => void>(() => {}),
     // Waktu terakhir halaman digulir ke bawah.
     sunk = useRef(0)
   // Digulir ke bawah: header naik dan bilah menutup ke kiri. Digulir ke atas: keduanya kembali.
@@ -108,9 +108,14 @@ export function GlassNav({
     const show = (e: FocusEvent) => {
       if ((e.target as HTMLElement).matches?.(':focus-visible')) set(false)
     }
+    const toggle = (e: Event) => {
+      const next = (e as CustomEvent<{ fold?: boolean }>).detail?.fold
+      if (typeof next !== 'boolean' || !narrow.matches || el.classList.contains('held')) return
+      set(next, true)
+    }
     // stay: header halaman yang ditinggalkan dibiarkan, karena halamannya sedang bergeser keluar.
-    unfold.current = (stay = false) => {
-      set(false, stay)
+    unfold.current = (stay = false, fold = false) => {
+      set(fold && narrow.matches, stay)
       byHand = false
       y = turn = scrollY
       down = false
@@ -122,6 +127,7 @@ export function GlassNav({
     window.addEventListener('keydown', hand)
     window.addEventListener('focusin', show)
     window.addEventListener('resize', wide)
+    window.addEventListener('rafeeds:nav', toggle)
     return () => {
       current()?.removeAttribute('data-tucked')
       window.removeEventListener('scroll', scroll)
@@ -130,9 +136,10 @@ export function GlassNav({
       window.removeEventListener('keydown', hand)
       window.removeEventListener('focusin', show)
       window.removeEventListener('resize', wide)
+      window.removeEventListener('rafeeds:nav', toggle)
     }
   }, [])
-  useLayoutEffect(() => unfold.current(true), [path])
+  useLayoutEffect(() => unfold.current(true, path.startsWith('/lihat/')), [path])
   // Lensa berangkat bersama halamannya, tidak menunggu alamatnya berganti.
   useEffect(
     () =>
@@ -235,15 +242,15 @@ export function GlassNav({
       if (e.type !== 'touchend') return
       // Ditangani di sini supaya tekan lama tidak berubah menjadi menu tautan.
       e.preventDefault()
-      // Lensa dan warna menu digambar dulu sebelum halaman baru menyita waktu.
+      // Lensa dan animasi halaman dimulai bersamaan tanpa jeda ganda antar-frame.
       const calmed = performance.now()
-      requestAnimationFrame(() =>
-        setTimeout(() => {
-          // Diketuk selagi halaman masih meluncur turun: bilahnya baru saja menutup, jadi cukup dibuka.
-          if (to === mine && (el.classList.contains('mini') || calmed - sunk.current < 450)) unfold.current()
-          else latest.current.go(tabs[to])
-        }),
-      )
+      if (to === mine && (el.classList.contains('mini') || calmed - sunk.current < 450)) {
+        requestAnimationFrame(() => unfold.current())
+      } else if (to === mine) {
+        requestAnimationFrame(() => latest.current.go(tabs[to]))
+      } else {
+        latest.current.go(tabs[to])
+      }
     }
     const menu = (e: Event) => e.preventDefault()
     el.addEventListener('touchstart', start, { passive: true })

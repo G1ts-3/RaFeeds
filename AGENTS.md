@@ -15,7 +15,7 @@ Bangun aplikasi viewer terpisah. Sumber media adalah backup resmi yang dapat dia
 - React, Vite, TypeScript strict. UI Indonesia. Jaga satu sumber data untuk feed, grid dan pemutar.
 - Pisahkan demo dan Drive sampai ke namespace penyimpanan. Jangan menyamarkan kegagalan integrasi dengan data demo.
 - Drive sumber hanya dibaca. Jangan menghapus, memindah, mengunggah, mengganti nama atau membagikan media. Sinkronisasi preferensi opsional baru boleh menulis ke ruang data aplikasi setelah opt-in terpisah.
-- Gunakan file milik pengguna atau sampel fiktif lokal yang sah. Hindari scraping, cookie sosial, reuse token APK, akun layanan, dan URL publik untuk file privat. Pengecualian dari pemilik (26 Desember 2026): foto profil publik X, TikTok, Instagram dan IDN boleh diambil otomatis di aplikasi Android, tanpa login, cookie atau penyamaran.
+- Gunakan file milik pengguna atau sampel fiktif lokal yang sah. Hindari scraping, cookie sosial, reuse token APK, akun layanan, dan URL publik untuk file privat. Pengecualian dari pemilik (26 Desember 2026, diperluas 1 Januari 2027) mengizinkan pengambilan otomatis foto profil publik X, TikTok, Instagram, IDN dan YouTube di aplikasi Android, tanpa login, cookie atau penyamaran.
 - Jangan taruh token di URL, log, cache tetap, rekaman tes, screenshot atau repo. Jaga pemisahan akun dan Ruang Oshi di seluruh query.
 - Hindari feed yang memuat semua data sekaligus, Blob besar, navigasi yang memutar dua video, fitur pura-pura, dan konfigurasi produksi dalam demo.
 - Perubahan modul harus punya uji yang sesuai. Ikuti [matriks uji](docs/14-UJI.md). Status selesai harus didukung hasil yang benar-benar dilihat.

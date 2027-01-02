@@ -236,6 +236,34 @@ final class DriveGate {
         return c;
     }
 
+    /** Batas akhir eksklusif. Offset berkas tetap long, hanya panjang potongan yang masuk WebView. */
+    InputStream mp4Part(String id, long from, long until, long size) throws IOException {
+        return playerPart(id, from, until, size, false);
+    }
+
+    InputStream mkvPart(String id, long from, long until, long size) throws IOException {
+        return playerPart(id, from, until, size, true);
+    }
+
+    private InputStream playerPart(String id, long from, long until, long size, boolean mkv) throws IOException {
+        if (BuildConfig.DEBUG && mkv) android.util.Log.d("RaMkv", "range " + from + "-" + (until - 1));
+        HttpURLConnection c = fetch("files/" + id + "?alt=media", "bytes=" + from + "-" + (until - 1));
+        try {
+            String type = String.valueOf(c.getContentType()).split(";", -1)[0].trim().toLowerCase(java.util.Locale.ROOT);
+            boolean allowed = mkv ? type.matches("video/(x-matroska|matroska)|application/(x-matroska|octet-stream)")
+                : "video/mp4".equals(type);
+            if (BuildConfig.DEBUG && mkv) android.util.Log.d("RaMkv", "range response " + c.getResponseCode() + " " + type);
+            if (c.getResponseCode() != 206 || SaveTransfer.rangeLimit(c, from, size) > until ||
+                    !allowed) {
+                throw new IOException("Potongan video tidak sesuai");
+            }
+            return playingStream(c);
+        } catch (IOException e) {
+            c.disconnect();
+            throw e;
+        }
+    }
+
     /** Pembuka rentang untuk RangeStream. Respons yang mengabaikan Range ditolak. */
     InputStream media(String id, String version, long start) throws IOException {
         String key = "v_" + id + "_" + version;
@@ -257,6 +285,10 @@ final class DriveGate {
             c.disconnect();
             throw new IOException("HTTP " + c.getResponseCode());
         }
+        return playingStream(c);
+    }
+
+    private InputStream playingStream(HttpURLConnection c) throws IOException {
         return new FilterInputStream(owned(c, c.getInputStream())) {
             @Override public int read(byte[] b, int off, int len) throws IOException {
                 playing = SystemClock.elapsedRealtime();
@@ -313,7 +345,8 @@ final class DriveGate {
                     InputStream in = c.getInputStream();
                     ByteArrayOutputStream out = new ByteArrayOutputStream();
                     byte[] b = new byte[16384];
-                    for (int n; mine == turn && (n = in.read(b)) >= 0; ) {
+                    for (int n; mine == turn && out.size() <= end &&
+                            (n = in.read(b, 0, (int) Math.min(b.length, end + 1 - out.size()))) > 0; ) {
                         out.write(b, 0, n);
                         if (mine == turn) yieldToPlayer();
                         for (int i = 0; i < 200 && images.get() > 0 && mine == turn; i++) SystemClock.sleep(50);

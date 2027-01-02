@@ -5,17 +5,34 @@ const step = 5
 /** Jeda antar ketukan. Sesudah lompatan pertama, ketukan berikutnya boleh sedikit lebih lambat. */
 const quick = 280,
   relaxed = 600
+export type JumpTarget = {
+  duration: () => number
+  time: () => number
+  seek: (seconds: number) => void
+}
+function asTarget(target: RefObject<HTMLVideoElement | null> | JumpTarget): JumpTarget {
+  if ('seek' in target) return target
+  return {
+    duration: () => target.current?.duration || 0,
+    time: () => target.current?.currentTime || 0,
+    seek: (seconds) => {
+      if (target.current) target.current.currentTime = seconds
+    },
+  }
+}
 /** Ketuk dua kali di sisi kiri atau kanan video untuk mundur atau maju 5 detik. Ketukan lanjutan menambah lompatan. */
-export function useJump(video: RefObject<HTMLVideoElement | null>) {
+export function useJump(target: RefObject<HTMLVideoElement | null> | JumpTarget) {
   const [hint, show] = useState<{ side: number; total: number; n: number }>()
-  const last = useRef({ at: 0, side: 0, total: 0 }),
+  const latest = useRef(target)
+  latest.current = target
+  const last = useRef({ at: 0, side: 0, total: 0, target: 0 }),
     timer = useRef(0),
     gone = useRef(0),
     began = useRef([0, 0, 0])
   /** Membatalkan ketukan tunggal yang masih menunggu. */
   const cancel = useCallback(() => {
     clearTimeout(timer.current)
-    last.current = { at: 0, side: 0, total: 0 }
+    last.current = { at: 0, side: 0, total: 0, target: 0 }
   }, [])
   useEffect(
     () => () => {
@@ -25,28 +42,28 @@ export function useJump(video: RefObject<HTMLVideoElement | null>) {
     [],
   )
   /** Mengembalikan true bila ketukan ini melompat. Ketukan tunggal dijalankan setelah pasti tidak ada yang kedua. */
-  const tap = useCallback(
-    (x: number, single?: () => void) => {
-      const side = x < innerWidth / 2 ? -1 : 1,
-        now = performance.now(),
-        old = last.current,
-        v = video.current
-      clearTimeout(timer.current)
-      if (v && v.duration > 0 && side === old.side && now - old.at < (old.total ? relaxed : quick)) {
-        const total = old.total + step
-        last.current = { at: now, side, total }
-        v.currentTime = Math.max(0, Math.min(v.duration - 0.2, v.currentTime + side * step))
-        show((h) => ({ side, total, n: (h?.n ?? 0) + 1 }))
-        clearTimeout(gone.current)
-        gone.current = window.setTimeout(() => show(undefined), 650)
-        return true
-      }
-      last.current = { at: now, side, total: 0 }
-      if (single) timer.current = window.setTimeout(single, quick)
-      return false
-    },
-    [video],
-  )
+  const tap = useCallback((x: number, single?: () => void) => {
+    const ctrl = asTarget(latest.current),
+      duration = ctrl.duration(),
+      side = x < innerWidth / 2 ? -1 : 1,
+      now = performance.now(),
+      old = last.current
+    clearTimeout(timer.current)
+    if (duration > 0 && side === old.side && now - old.at < (old.total ? relaxed : quick)) {
+      const total = old.total + step
+      const base = old.total > 0 ? old.target : ctrl.time()
+      const next = Math.max(0, Math.min(Math.max(0, duration - 0.2), base + side * step))
+      last.current = { at: now, side, total, target: next }
+      ctrl.seek(next)
+      show((h) => ({ side, total, n: (h?.n ?? 0) + 1 }))
+      clearTimeout(gone.current)
+      gone.current = window.setTimeout(() => show(undefined), 650)
+      return true
+    }
+    last.current = { at: now, side, total: 0, target: 0 }
+    if (single) timer.current = window.setTimeout(single, quick)
+    return false
+  }, [])
   /** Untuk video dengan kontrol bawaan: tombol putar di tengah dan bilah di bawah tetap milik browser. */
   const touch = (single?: () => void) => ({
     onTouchStart: (e: TouchEvent) => {

@@ -4,6 +4,8 @@ import { EyeOff, X } from 'lucide-react'
 import { audio, resume, video, type Asset, type Post } from '../domain/model'
 import { useCore } from '../app/session'
 import { MediaError, Picture, useMedia } from '../ui/media'
+import { useMkvSurface } from '../ui/mkv'
+import { useMuted } from '../ui/focus'
 import { playbackError } from '../media/stream'
 import { playPause, Unclean, useJump } from '../ui/jump'
 import { useOverlay } from '../ui/overlay'
@@ -24,11 +26,23 @@ function Clip({
 }) {
   const { marks, mark } = useCore(),
     ref = useRef<HTMLVideoElement>(null),
-    jump = useJump(ref),
-    { src, error } = useMedia(a, active),
+    surface = useRef<HTMLDivElement>(null),
+    touched = useRef(0),
+    muted = useMuted(),
+    { src, error, nativeMkv } = useMedia(a, active),
     [failed, fail] = useState(''),
     [ready, show] = useState(false)
   const [at] = useState(() => from ?? (a === p.assets[0] ? resume(p, marks.value[p.id]) : 0))
+  const [playing, play] = useState(true)
+  const mkv = useMkvSurface(a, surface, { enabled: active && !!nativeMkv, from: at, muted, playing })
+  const jump = useJump({
+    duration: () => (nativeMkv ? mkv.state?.duration || a.duration || 0 : ref.current?.duration || 0),
+    time: () => (nativeMkv ? mkv.state?.time ?? at : ref.current?.currentTime || 0),
+    seek: (seconds) => {
+      if (ref.current) ref.current.currentTime = seconds
+      else if (nativeMkv) mkv.seek(seconds)
+    },
+  })
   useEffect(() => {
     const el = ref.current
     if (!el || a !== p.assets[0]) return
@@ -49,6 +63,30 @@ function Clip({
       el.removeEventListener('pause', save)
     }
   }, [src, a, p, mark])
+  const touch = jump.touch(() => play((s) => !s))
+  if (nativeMkv && active)
+    return mkv.state?.error ? (
+      <MediaError a={a} error={mkv.state.error} />
+    ) : (
+      <>
+        <div ref={surface} className="mkvLightboxWindow">
+          <button
+            className="touchPlane"
+            aria-label={playing ? 'Jeda' : 'Putar'}
+            onTouchStart={touch.onTouchStart}
+            onTouchEnd={(e) => {
+              touched.current = Date.now()
+              touch.onTouchEnd(e)
+            }}
+            onClick={(e) => {
+              if (e.detail === 0) play((s) => !s)
+              else if (Date.now() - touched.current > 1000) jump.tap(e.clientX, () => play((s) => !s))
+            }}
+          />
+        </div>
+        {jump.mark}
+      </>
+    )
   if (error || failed) return <MediaError a={a} error={error || failed} />
   return (
     <>

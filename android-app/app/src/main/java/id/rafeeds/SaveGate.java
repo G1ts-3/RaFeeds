@@ -131,7 +131,11 @@ final class SaveGate {
             JSONObject info = info(id);
             if (info == null) { result = "gone"; return; }
             item.type = info.getString("mimeType");
-            item.name = name(info.getString("name"), item.type);
+            String rawName = info.getString("name");
+            if (rawName.toLowerCase(java.util.Locale.ROOT).endsWith(".mkv") &&
+                    item.type.matches("video/(x-matroska|matroska)|application/(x-matroska|octet-stream)"))
+                item.type = "video/x-matroska";
+            item.name = name(rawName, item.type);
             long size = Long.parseLong(info.getString("size"));
             if (!item.type.matches("(image|video|audio)/[a-z0-9.+-]+") || size <= 0) { result = "gone"; return; }
             File target = null;

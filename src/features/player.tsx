@@ -10,7 +10,7 @@ import {
   type RefObject,
   type TouchEvent,
 } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router'
+import { Link, Navigate, useLocation, useNavigate } from 'react-router'
 import {
   ArrowLeft,
   Play,
@@ -29,7 +29,8 @@ import {
   dateLabel,
   day,
   fmt,
-  platforms,
+  channelLabel,
+  mediaRatio,
   profileKey,
   resume,
   video,
@@ -38,9 +39,10 @@ import {
   type Post,
 } from '../domain/model'
 import { useCore, useLive, useMark, usePost, useSession, useBack, useRows, useRemember } from '../app/session'
-import { Avatar, Empty, Header, Dialog, RefreshButton } from '../ui/common'
+import { Avatar, Empty, Header, Dialog, PlatformLabel, RefreshButton } from '../ui/common'
 import { clipIds } from '../data/db'
 import { Picture, useMedia, MediaError } from '../ui/media'
+import { useMkvSurface } from '../ui/mkv'
 import { playbackError } from '../media/stream'
 import { Actions, Author, inReel, storyLimit, type Reel } from './feed'
 import { Lightbox } from './lightbox'
@@ -57,7 +59,7 @@ function useSeen(p: Post, active = true) {
     if (active) mark(p.id, { seen: Date.now() })
   }, [mark, p.id, active])
 }
-/** Menyimpan posisi menonton Live, supaya bisa dilanjutkan dari pemutar mana pun. */
+/** Menyimpan posisi rekaman panjang, supaya bisa dilanjutkan dari pemutar mana pun. */
 function keepProgress(el: HTMLVideoElement, p: Post, a: Asset, mark: (id: string, change: Mark) => void) {
   const save = () => {
     if (!el.currentTime || !Number.isFinite(el.duration)) return
@@ -236,11 +238,11 @@ function Slide({
   count: number
 }) {
   const { prefs, notify, mark, marks } = useCore(),
-    replay = p.kind === 'live',
     [at, setAt] = useState(begin),
     len = story ? 1 : p.assets.length,
     n = Math.min(at, len - 1),
     a = p.assets[n],
+    replay = p.kind === 'live' || a.longForm,
     isVideo = video(a),
     back = useBack(),
     live = useLive(),
@@ -250,6 +252,18 @@ function Slide({
   const reduced = calm()
   const [requested, request] = useState(!prefs.saver && !reduced),
     [paused, pause] = useState(!requested)
+  useEffect(() => {
+    if (live) return
+    const mq = matchMedia('(prefers-reduced-motion: reduce)')
+    const sync = () => {
+      const stop = prefs.saver || mq.matches
+      request(!stop)
+      pause(stop)
+    }
+    sync()
+    mq.addEventListener('change', sync)
+    return () => mq.removeEventListener('change', sync)
+  }, [live, prefs.saver])
   const [held, hold] = useState(false),
     [hidden, hide] = useState(document.hidden)
   const [caption, expand] = useState(false),
@@ -260,11 +274,42 @@ function Slide({
   const [visible, reveal] = useState(false)
   // Pemutar baru dinyalakan setelah halaman selesai bergeser. Pratinjaunya sudah tampil lebih dulu.
   const arrived = useArrived(live)
-  const { src, error } = useMedia(isVideo ? a : undefined, requested && active && arrived)
+  const { src, error, nativeMkv } = useMedia(isVideo ? a : undefined, requested && active && arrived)
   const el = useRef<HTMLVideoElement>(null),
-    { tap, cancel, mark: jumped } = useJump(el),
+    surface = useRef<HTMLDivElement>(null),
     start = useRef([0, 0, 0]),
     playing = active && live && !paused && !held && !hidden && !caption
+  const mkv = useMkvSurface(a, surface, {
+    enabled: !!nativeMkv && active && live && arrived && requested,
+    playing,
+    muted,
+    visible: !caption && !zoom,
+    fill: !story && fill,
+    from: (n === begin && from) || (replay ? resume(p, marks.value[p.id]) : 0),
+  })
+  const position = mkv.state?.time ?? time
+  const runtime = mkv.state?.duration || duration
+  const nativeError = mkv.state?.error
+  const ended = mkv.state?.ended
+  const { tap, cancel, mark: jumped } = useJump({
+    duration: () => (nativeMkv ? mkv.state?.duration || a.duration || 0 : el.current?.duration || 0),
+    time: () => (nativeMkv ? position : el.current?.currentTime || 0),
+    seek: (seconds) => {
+      if (el.current) el.current.currentTime = seconds
+      else if (nativeMkv) mkv.seek(seconds)
+      seek(seconds)
+    },
+  })
+  const [mkvShown, showMkv] = useState(false)
+  useEffect(() => {
+    showMkv(false)
+  }, [p.id, a.id, nativeMkv])
+  useEffect(() => {
+    if (mkv.state?.ready || (mkv.state?.time ?? 0) > 0) showMkv(true)
+  }, [mkv.state?.ready, mkv.state?.time])
+  useEffect(() => {
+    if (active && ended && !reduced) next()
+  }, [active, ended, reduced, next])
   const change = useCallback(
     (to: number) => {
       if (to < 0 || to >= len) return
@@ -410,95 +455,100 @@ function Slide({
   return (
     <>
       <div
-        className={'stage' + (fitted ? ' fitted' : '')}
-        style={{ aspectRatio: (a.width ?? 9) / (a.height ?? 16) }}
+        className={
+          'stage' + (fitted ? ' fitted' : '') + (nativeMkv ? ' mkvStage' + (mkvShown ? ' ready' : '') : '')
+        }
+        style={{ aspectRatio: mediaRatio(p, a, 9 / 16) }}
       >
-        {error || failed ? (
-          <MediaError a={a} error={error || failed} />
-        ) : (
-          <>
-            <div
-              ref={strip}
-              className="album"
-              style={{ transform: 'translate3d(calc(' + -n * 100 + '% + 0px), 0, 0)' }}
-            >
-              {p.assets.slice(0, len).map((item, k) =>
-                Math.abs(k - n) > 1 ? null : (
-                  <div key={item.id} className="leaf" style={{ left: k * 100 + '%' }}>
-                    <Picture post={p} index={k} tile eager />
-                    {active && arrived && !video(item) && <Picture post={p} index={k} eager full />}
-                  </div>
-                ),
+        <div className="stageMedia">
+          {error || failed || nativeError ? (
+            <MediaError a={a} error={error || failed || nativeError || ''} />
+          ) : (
+            <>
+              <div
+                ref={strip}
+                className="album"
+                style={{ transform: 'translate3d(calc(' + -n * 100 + '% + 0px), 0, 0)' }}
+              >
+                {p.assets.slice(0, len).map((item, k) =>
+                  Math.abs(k - n) > 1 ? null : (
+                    <div key={item.id} className="leaf" style={{ left: k * 100 + '%' }}>
+                      <Picture post={p} index={k} tile eager />
+                      {active && arrived && !video(item) && <Picture post={p} index={k} eager full />}
+                    </div>
+                  ),
+                )}
+              </div>
+              {nativeMkv && <div ref={surface} className="mkvStageWindow" aria-hidden="true" />}
+              {active && isVideo && src && (
+                <video
+                  ref={el}
+                  src={src}
+                  poster={a.local ? a.preview : undefined}
+                  playsInline
+                  muted={muted}
+                  loop={!story && !a.longForm}
+                  className={(visible ? 'shown' : '') + (audio(a) ? ' sound' : '')}
+                  onLoadedData={() => reveal(true)}
+                  onTimeUpdate={(e) => {
+                    seek(e.currentTarget.currentTime)
+                    progress(e.currentTarget)
+                  }}
+                  onLoadedMetadata={(e) => {
+                    setDuration(e.currentTarget.duration)
+                    const start = (n === begin && from) || (replay ? resume(p, marks.value[p.id]) : 0)
+                    if (start && start < e.currentTarget.duration) e.currentTarget.currentTime = start
+                  }}
+                  onProgress={(e) => progress(e.currentTarget)}
+                  onWaiting={() => buffering(true)}
+                  onPlaying={() => buffering(false)}
+                  onEnded={() => {
+                    if (!reduced) next()
+                    else pause(true)
+                  }}
+                  onError={(e) => fail(playbackError(e.currentTarget))}
+                />
               )}
-            </div>
-            {active && isVideo && src && (
-              <video
-                ref={el}
-                src={src}
-                poster={a.local ? a.preview : undefined}
-                playsInline
-                muted={muted}
-                loop={!story}
-                className={(visible ? 'shown' : '') + (audio(a) ? ' sound' : '')}
-                onLoadedData={() => reveal(true)}
-                onTimeUpdate={(e) => {
-                  seek(e.currentTarget.currentTime)
-                  progress(e.currentTarget)
+              <button
+                className="touchPlane"
+                aria-label={story ? 'Story berikutnya' : isVideo ? label : 'Perbesar foto'}
+                onClick={(e) => {
+                  if (
+                    e.detail === 0 ||
+                    (Date.now() - start.current[2] > 1000 && !story) ||
+                    (story && Date.now() - start.current[2] < 320 && start.current[1] === 0)
+                  ) {
+                    if (story) {
+                      if (e.clientX < innerWidth / 2 && hasPrev) prev()
+                      else next()
+                    } else if (isVideo && e.detail === 0) toggle()
+                    else press(e.clientX, e.clientY)
+                  }
                 }}
-                onLoadedMetadata={(e) => {
-                  setDuration(e.currentTarget.duration)
-                  const start = (n === begin && from) || (replay ? resume(p, marks.value[p.id]) : 0)
-                  if (start && start < e.currentTarget.duration) e.currentTarget.currentTime = start
-                }}
-                onProgress={(e) => progress(e.currentTarget)}
-                onWaiting={() => buffering(true)}
-                onPlaying={() => buffering(false)}
-                onEnded={() => {
-                  if (!reduced) next()
-                  else pause(true)
-                }}
-                onError={(e) => fail(playbackError(e.currentTarget))}
-              />
-            )}
-            <button
-              className="touchPlane"
-              aria-label={story ? 'Story berikutnya' : isVideo ? label : 'Perbesar foto'}
-              onClick={(e) => {
-                if (
-                  e.detail === 0 ||
-                  (Date.now() - start.current[2] > 1000 && !story) ||
-                  (story && Date.now() - start.current[2] < 320 && start.current[1] === 0)
-                ) {
+                onMouseDown={() => {
                   if (story) {
-                    if (e.clientX < innerWidth / 2 && hasPrev) prev()
-                    else next()
-                  } else if (isVideo && e.detail === 0) toggle()
-                  else press(e.clientX, e.clientY)
-                }
-              }}
-              onMouseDown={() => {
-                if (story) {
-                  start.current[2] = Date.now()
-                  hold(true)
-                }
-              }}
-              onMouseLeave={() => hold(false)}
-              onMouseUp={() => hold(false)}
-              onTouchStart={(e) => {
-                start.current = [e.touches[0].clientX, e.touches[0].clientY || 1, Date.now()]
-                if (story) hold(true)
-              }}
-              onTouchEnd={finish}
-              onTouchCancel={() => hold(false)}
-            />
-            {active && (isVideo || story) && (paused || buffer) && (
-              <button className="playBadge" aria-label={label} onClick={toggle}>
-                {paused ? <Play fill="white" /> : '…'}
-              </button>
-            )}
-            {active && jumped}
-          </>
-        )}
+                    start.current[2] = Date.now()
+                    hold(true)
+                  }
+                }}
+                onMouseLeave={() => hold(false)}
+                onMouseUp={() => hold(false)}
+                onTouchStart={(e) => {
+                  start.current = [e.touches[0].clientX, e.touches[0].clientY || 1, Date.now()]
+                  if (story) hold(true)
+                }}
+                onTouchEnd={finish}
+                onTouchCancel={() => hold(false)}
+              />
+              {!nativeMkv && active && (isVideo || story) && (paused || buffer) && (
+                <button className="playBadge" aria-label={label} onClick={toggle}>
+                  {paused ? <Play fill="white" /> : '…'}
+                </button>
+              )}
+              {active && jumped}
+            </>
+          )}
+        </div>
         <div className="viewerTop">
           {story && (
             <div className="segments">
@@ -560,12 +610,12 @@ function Slide({
               </span>
             )}
             <Link to={'/kreator/' + p.channel.id} onClick={profile}>
-              <b>@{p.channel.handle}</b>
+              <b>{channelLabel(p.channel)}</b>
             </Link>
             <small>
-              {replay ? 'Live Replay · ' : ''}
-              {platforms[p.channel.platform]} · {dateLabel(p)}
-              {replay && ' · ' + fmt(time) + ' / ' + fmt(duration)}
+              {p.kind === 'live' ? 'Live Replay · ' : ''}
+              <PlatformLabel platform={p.channel.platform} /> · {dateLabel(p)}
+              {(replay || nativeMkv) && ' · ' + fmt(position) + ' / ' + fmt(runtime)}
             </small>
             {p.caption.length > 86 ? (
               <button onClick={() => expand(true)}>{p.caption.slice(0, 75)}… Selengkapnya</button>
@@ -578,7 +628,12 @@ function Slide({
               <Avatar c={p.channel} />
             </Link>
             <Actions p={p} a={a} />
-            {!failed && isVideo && (
+            {nativeMkv && !nativeError && (
+              <button className="icon" aria-label={label} onClick={toggle}>
+                {paused ? <Play /> : <Pause />}
+              </button>
+            )}
+            {!failed && !nativeError && isVideo && (
               <button
                 className="icon"
                 aria-label={muted ? 'Aktifkan suara' : 'Bisukan'}
@@ -588,17 +643,18 @@ function Slide({
               </button>
             )}
           </div>
-          {!failed && isVideo && src && (
+          {!failed && !nativeError && isVideo && (src || mkv.state?.duration) && (
             <input
               aria-label="Posisi video"
               className="seek"
               type="range"
               min="0"
-              max={duration}
+              max={runtime}
               step=".05"
-              value={time}
+              value={position}
               onChange={(e) => {
                 if (el.current) el.current.currentTime = e.target.valueAsNumber
+                else if (nativeMkv) mkv.seek(e.target.valueAsNumber)
                 seek(e.target.valueAsNumber)
               }}
             />
@@ -671,7 +727,8 @@ function Deck({
     track = useRef<HTMLDivElement>(null),
     touch = useRef<Track | null>(null),
     side = useRef<Pick<ReturnType<typeof sideDrag>, 'move' | 'end'> | null>(null),
-    wheel = useRef(0)
+    wheel = useRef(0),
+    navigated = useRef<boolean | undefined>(undefined)
   const axis = story ? 'X' : 'Y'
   const { renew } = useSession()
   // Tanpa ini Chrome menganggap layar masih meluncur setelah geseran cepat dan menelan ketukan berikutnya.
@@ -711,12 +768,14 @@ function Deck({
       className={'viewer ' + (story ? 'story' : '') + (clean ? 'clean' : '')}
       onWheel={(e) => {
         if (story || Math.abs(e.deltaY) < 30 || Date.now() - wheel.current < 450) return
+        window.dispatchEvent(new CustomEvent('rafeeds:nav', { detail: { fold: e.deltaY > 0 } }))
         const to = index + Math.sign(e.deltaY)
         if (to < 0 || to >= count) return
         wheel.current = Date.now()
         select(to)
       }}
       onTouchStart={(e) => {
+        navigated.current = undefined
         const target = e.target as HTMLElement
         touch.current =
           e.touches.length > 1 || target.closest('input, dialog')
@@ -738,6 +797,13 @@ function Deck({
         if (t.axis !== axis.toLowerCase()) return
         const d = story ? t.dx : t.dy,
           to = index + (d < 0 ? 1 : -1)
+        if (!story && Math.abs(d) > 20) {
+          const fold = d < 0
+          if (navigated.current !== fold) {
+            navigated.current = fold
+            window.dispatchEvent(new CustomEvent('rafeeds:nav', { detail: { fold } }))
+          }
+        }
         track.current!.style.transition = 'none'
         track.current!.style.transform = at(to >= 0 && to < count ? d : d * 0.25)
       }}
@@ -899,7 +965,8 @@ const nothing = (back: () => void) => (
 )
 function Clips({ first, from }: { first?: string; from?: number }) {
   const { source, version, prefs } = useSession(),
-    back = useBack()
+    back = useBack(),
+    live = useLive()
   // Tersimpan per kunjungan: kembali dari profil melanjutkan, membuka menu Video lagi mengacak ulang.
   const [ids, setIds] = useRemember<string[] | undefined>('queue', undefined)
   const position = useRemember('index', 0)
@@ -908,7 +975,6 @@ function Clips({ first, from }: { first?: string; from?: number }) {
     if (!ids?.length) {
       const list = first && order.includes(first) ? [first, ...order.filter((id) => id !== first)] : order
       setIds(list)
-      if (!prefs.saver) void prepare(source, list.slice(0, 2)).catch(() => {})
       return
     }
     // Sisipkan video baru setelah yang sedang ditonton, tanpa mengacak video yang tersisa.
@@ -925,24 +991,27 @@ function Clips({ first, from }: { first?: string; from?: number }) {
   })
   const hasQueue = useEffectEvent(() => !!ids?.length)
   useEffect(() => {
-    let live = true
+    let liveTask = true
     const job = hasQueue() ? clipIds(source.db) : nextQueue(source, true)
     job
       .then((order) => {
-        if (live) update(order)
+        if (liveTask) update(order)
       })
       .catch(() => {
-        if (live && !hasQueue()) update([])
+        if (liveTask && !hasQueue()) update([])
       })
     return () => {
-      live = false
+      liveTask = false
     }
   }, [source, version, first])
+  useEffect(() => {
+    if (live && ids?.length && !prefs.saver) void prepare(source, ids.slice(0, 2)).catch(() => {})
+  }, [live, ids, prefs.saver, source])
   const more = useCallback(() => {
     if (!ids || new Set(ids).size < 2) return
     setIds([...ids, ...shuffle([...new Set(ids)], ids.at(-1))])
   }, [ids, setIds])
-  if (!ids) return null
+  if (!ids) return <div className="viewer" />
   return ids.length ? (
     <Queue ids={ids} position={position} story={false} more={more} from={from} />
   ) : (
@@ -1028,6 +1097,9 @@ function StoryPlayer({ id }: { id: string }) {
 }
 function LivePlayer({ id, from }: { id: string; from?: number }) {
   const { post, loading } = usePost(id)
+  const { source } = useCore()
+  if (source.mkvSurface && post?.assets[0]?.mime === 'video/x-matroska')
+    return <Navigate replace to={'/lihat/' + id} state={{ time: from }} />
   return post && post.assets.some(video) ? <Live p={post} from={from} /> : loading ? null : <Empty />
 }
 export default function Player({ kind, id = '' }: { kind: string; id?: string }) {

@@ -2,9 +2,21 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { ArrowLeft, RefreshCw, X } from 'lucide-react'
 import { Link } from 'react-router'
 import { isDrive, useBack, useSession } from '../app/session'
-import type { Channel } from '../domain/model'
+import { platforms, type Platform, type Channel } from '../domain/model'
 import { useAvatar } from './media'
 export { Logo } from './brand'
+export function PlatformLabel({ platform }: { platform: Platform }) {
+  if (platform !== 'youtube') return platforms[platform]
+  return (
+    <span className="inline-flex items-center gap-1 align-middle">
+      <svg viewBox="0 0 20 14" width="16" height="12" aria-hidden="true">
+        <rect width="20" height="14" rx="4" fill="#ff0033" />
+        <path d="M8 3.5 14 7 8 10.5Z" fill="white" />
+      </svg>
+      {platforms.youtube}
+    </span>
+  )
+}
 function avatarHue(s: string) {
   let h = 0
   for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 360
@@ -81,10 +93,11 @@ export function Dialog({
 }: {
   title: string
   close: () => void
-  variant?: 'sheet' | 'alert'
+  variant?: 'sheet' | 'alert' | 'filter'
   children: ReactNode
 }) {
   const ref = useRef<HTMLDialogElement>(null)
+  const isFilter = variant === 'filter'
   useLayoutEffect(() => {
     const el = ref.current!
     el.showModal()
@@ -92,9 +105,37 @@ export function Dialog({
   }, [])
   return (
     <dialog
-      className={variant === 'alert' ? 'alert' : undefined}
+      className={variant === 'alert' ? 'alert' : isFilter ? 'iosFilter' : undefined}
       aria-label={title}
+      tabIndex={isFilter ? -1 : undefined}
       ref={ref}
+      onPointerDownCapture={
+        isFilter ? () => ref.current?.removeAttribute('data-kb') : undefined
+      }
+      onClickCapture={
+        isFilter
+          ? (e) => {
+              const el = ref.current
+              const target = e.target as HTMLElement | null
+              // Lepas fokus kontrol filter saat mengetuk area non-kontrol di dalam panel.
+              if (el && target && target !== el && !target.closest('button, input, select, label, option, a')) {
+                const active = document.activeElement
+                if (active && active !== el && el.contains(active)) el.focus({ preventScroll: true })
+              }
+            }
+          : undefined
+      }
+      onKeyDownCapture={
+        isFilter
+          ? (e) => {
+              // Tampilkan ring fokus hanya untuk navigasi keyboard, bukan pasca sentuhan/Escape picker.
+              if (e.key === 'Tab') ref.current?.setAttribute('data-kb', 'true')
+              else if (e.key.startsWith('Arrow') && (e.target as HTMLElement)?.tagName !== 'INPUT') {
+                ref.current?.setAttribute('data-kb', 'true')
+              }
+            }
+          : undefined
+      }
       onKeyDown={(e) => e.stopPropagation()}
       onWheel={(e) => e.stopPropagation()}
       onCancel={(e) => {
@@ -105,9 +146,16 @@ export function Dialog({
         if (e.target === ref.current) close()
       }}
     >
-      <section className={variant === 'sheet' ? 'sheet' : undefined}>
+      <section className={variant === 'alert' ? undefined : 'sheet'}>
         {variant === 'alert' ? (
           <h2>{title}</h2>
+        ) : variant === 'filter' ? (
+          <header className="filterHeading">
+            <h2>{title}</h2>
+            <button type="button" onClick={close}>
+              Selesai
+            </button>
+          </header>
         ) : (
           <div className="flex items-center justify-between">
             <h2>{title}</h2>

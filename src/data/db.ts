@@ -34,6 +34,16 @@ export interface Schema extends DBSchema {
   nodes: { key: string; value: unknown }
 }
 export type DB = IDBPDatabase<Schema>
+export type MkvState = {
+  time: number
+  duration: number
+  ready: boolean
+  buffering: boolean
+  ended: boolean
+  width?: number
+  height?: number
+  error?: string
+}
 export type SyncResult = {
   added: number
   /** ID lokal postingan baru di linimasa, tanpa Story. */
@@ -61,6 +71,15 @@ export interface Source {
   photo?: string
   /** Aplikasi Android: pratinjau dan video dilayani langsung, dengan cache di HP. */
   direct?: boolean
+  mkvSurface?: (
+    asset: Post['assets'][number],
+    bounds: URLSearchParams,
+    signal: AbortSignal,
+  ) => Promise<{
+    place: (bounds: URLSearchParams) => void
+    seek: (seconds: number) => void
+    state: () => Promise<MkvState | undefined>
+  }>
   /** Nama untuk file yang diunduh di browser. */
   fileName: (asset: Post['assets'][number]) => Promise<string>
   prefetch?: (asset: Post['assets'][number], fresh: boolean) => void

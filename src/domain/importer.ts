@@ -1,13 +1,20 @@
 import { z } from 'zod'
-import { type Channel, type Kind, type Platform, type Asset, type Post } from './model'
+import { matroska, type Channel, type Kind, type Platform, type Asset, type Post } from './model'
 export const folder = 'application/vnd.google-apps.folder'
 export const validId = /^[a-zA-Z0-9_-]{1,256}$/
 export const media =
-  /^(image\/(jpeg|png|webp|avif|heic|gif)|video\/(mp4|webm|quicktime|mp2ts?|x-flv)|audio\/(mp4|mpeg|x-m4a))$/
+  /^(image\/(jpeg|png|webp|avif|heic|gif)|video\/(mp4|webm|quicktime|mp2ts?|x-flv|x-matroska|matroska)|audio\/(mp4|mpeg|x-m4a))$/
 /** Dinaikkan bila daftar tipe di atas bertambah, supaya file yang dulu dilewati dibaca lagi. */
-export const mediaVersion = 1
+export const mediaVersion = 2
 export const isSidecar = (name: string) => /^rk-post-[a-zA-Z0-9_-]+\.v1\.json$/.test(name)
-const platforms = { tt: 'tiktok', ig: 'instagram', tw: 'x', sr: 'showroom', idn: 'idn' } as const
+const platforms = {
+  tt: 'tiktok',
+  ig: 'instagram',
+  tw: 'x',
+  sr: 'showroom',
+  idn: 'idn',
+  yt: 'youtube',
+} as const
 const kinds = { post: 'post', story: 'story', live: 'live', reel: 'short' } as const
 const maxAvatarBytes = 8 * 1024 * 1024
 const preferredAvatarBytes = 2 * 1024 * 1024
@@ -32,6 +39,11 @@ export type Parsed = {
   exactTime?: string
 }
 const days = ['minggu', 'senin', 'selasa', 'rabu', 'kamis', 'jumat', 'sabtu']
+/** Beberapa arsip sudah menyertakan awalan file dalam nama kreator. Jaga ejaan dan garis bawah lainnya. */
+export function youtubeName(value: string) {
+  const name = value.trim()
+  return name.replace(/^(?:@?yt_post_\s*)+/i, '') || name
+}
 /** Nama bawaan unduhan Telegram, misalnya `-1234567890123456789_121` atau `2_1234567890123456789`. */
 const telegram =
   /^(?:-?\d{15,}_\d{1,6}|\d_\d{15,}|(?:photo|video)_(?:\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}|\d{15,}(?:_[a-z])?))(?:\[\d+\])?$/i
@@ -48,13 +60,30 @@ export function original(name: string): [string, string] {
 
 /**
  * RaKeepsake: `{plat}_{tipe}_{handle}_{hari}_{dd-mm-yyyy}[_{slide}][_{caption}][_{nomor salinan}].{ext}`.
- * Caption tidak pernah memuat garis bawah, dan sudah dipotong oleh RaKeepsake.
+ * YouTube memakai nama kanal bebas dan satu judul utuh setelah tanggal, tanpa nomor slide.
  */
 export function legacy(full: string): Parsed | undefined {
   // ` (1)` ditambahkan pengelola file saat namanya bentrok. Isinya bisa saja postingan lain.
   const [name, copy] = original(full)
+  const yt =
+    /^yt_post_([^\r\n]{1,128}?)_([a-z]+)_(\d{2})-(\d{2})-(\d{4})(?:_([^\r\n]{1,1024}))?\.(?:mp4|mkv)$/i.exec(
+      name,
+    )
+  if (yt) {
+    const [, channel, weekday, d, month, y, title = ''] = yt
+    const parsed = validDate(y, month, d)
+    if (!channel.trim() || !parsed || days[parsed.dt.getUTCDay()] !== weekday.toLowerCase()) return
+    return {
+      copy,
+      date: parsed.date,
+      handle: youtubeName(channel),
+      platform: platforms.yt,
+      kind: 'post',
+      caption: title.trim(),
+    }
+  }
   const m =
-    /^(tt|tw|ig|sr|idn)_(post|story|live|reel)_([\p{L}\p{N}_.-]{1,128})_([a-z]+)_(\d{2})-(\d{2})-(\d{4})(?:_(\d{1,3}))?(?:_([^_]{1,200}))?(?:_(?:\d{2,4}|\d{13}))?\.(jpe?g|avif|heic|gif|webp|png|mp4|webm|mov|ts|flv|m4a|mp3)$/iu.exec(
+    /^(tt|tw|ig|sr|idn)_(post|story|live|reel)_([\p{L}\p{N}_.-]{1,128})_([a-z]+)_(\d{2})-(\d{2})-(\d{4})(?:_(\d{1,3}))?(?:_([^_]{1,200}))?(?:_(?:\d{2,4}|\d{13}))?\.(jpe?g|avif|heic|gif|webp|png|mp4|mkv|webm|mov|ts|flv|m4a|mp3)$/iu.exec(
       name,
     )
   if (m) {
@@ -75,7 +104,7 @@ export function legacy(full: string): Parsed | undefined {
     }
   }
   const live =
-    /^([\p{L}\p{N}_.-]{1,128})_(IDN|SR)_[a-z0-9_-]*_(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})\.(mp4|webm|mov|ts|flv)$/iu.exec(
+    /^([\p{L}\p{N}_.-]{1,128})_(IDN|SR)_[a-z0-9_-]*_(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})\.(mp4|mkv|webm|mov|ts|flv)$/iu.exec(
       name,
     )
   if (!live) return
@@ -102,7 +131,7 @@ export function guessed(full: string): Parsed {
   // Isinya hanya nomor, jadi semuanya masuk satu kanal, bukan satu kanal per file.
   if (telegram.test(stem))
     return { copy, date: '1970-01-01', handle: 'Telegram', platform: 'lain', kind: 'post', caption: '' }
-  const tag = /^(tt|tw|ig|sr|idn)_(?:(post|story|live|reel)_)?(?=.)/i.exec(stem),
+  const tag = /^(tt|tw|ig|sr|idn|yt)_(?:(post|story|live|reel)_)?(?=.)/i.exec(stem),
     rest = tag ? stem.slice(tag[0].length) : stem
   // Nama akun berakhir di tanggal, atau di deretan angka panjang seperti nomor foto kamera.
   const cut =
@@ -113,20 +142,20 @@ export function guessed(full: string): Parsed {
     '',
   )
   const handle = (tag ? head : head.replace(/^[\s_.-]+|[\s_.-]+$/g, '')) || rest || 'Tanpa nama'
-  const [, slot, tail = ''] = /^(?:_(\d{1,3})(?=_|$))?(.*)$/s.exec(
-    cut ? rest.slice(cut.index + cut[0].length) : '',
-  )!
+  const suffix = cut ? rest.slice(cut.index + cut[0].length) : ''
+  const youtube = tag?.[1].toLowerCase() === 'yt'
+  const [, slot, tail = ''] = /^(?:_(\d{1,3})(?=_|$))?(.*)$/s.exec(suffix)!
   const caption = tail.replace(/[\s_]+/g, ' ').trim(),
     date = cut?.[3] ? validDate(cut[3], cut[2], cut[1]) : cut?.[4] && validDate(cut[4], cut[5], cut[6])
   return {
     copy,
     date: (date && date.date) || '1970-01-01',
-    handle: handle.slice(0, 128),
+    handle: (youtube ? youtubeName(handle) : handle).slice(0, 128),
     platform: tag ? platforms[tag[1].toLowerCase() as keyof typeof platforms] : 'lain',
     kind: tag?.[2] ? kinds[tag[2].toLowerCase() as keyof typeof kinds] : 'post',
-    slide: slot ? Number(slot) : undefined,
+    slide: slot && !youtube ? Number(slot) : undefined,
     // Sisa berupa angka dan kode, misalnya jam atau `WA0003`, bukan caption.
-    caption: /\p{L}{3}/u.test(caption) ? caption : '',
+    caption: youtube ? suffix.replace(/^_/, '').trim() : /\p{L}{3}/u.test(caption) ? caption : '',
   }
 }
 
@@ -138,7 +167,7 @@ const id = z.string().regex(validId),
   short = z.string().min(1).max(256)
 const schema = z.strictObject({
   schemaVersion: z.literal(1),
-  platform: z.enum(['instagram', 'x', 'tiktok', 'showroom', 'idn']),
+  platform: z.enum(Object.values(platforms)),
   kind: z.enum(['post', 'short', 'story', 'live']),
   sourcePostId: short,
   creator: z.strictObject({
@@ -197,6 +226,10 @@ export type FileRow = {
   driveId?: string
 }
 export type NodeRow = FileRow & { roots: string[]; metadata?: Metadata }
+export const isMkv = (f: FileRow) =>
+  /\.mkv$/i.test(f.name) &&
+  /^(video\/x-matroska|video\/matroska|application\/(x-matroska|octet-stream))$/.test(f.mimeType)
+export const mediaFile = (f: FileRow) => media.test(f.mimeType) || isMkv(f)
 export function extensionOk(f: FileRow) {
   const ext = f.name.toLowerCase().split('.').pop()!
   const type = f.mimeType.split('/')[1]
@@ -211,7 +244,7 @@ export function toAsset(row: NodeRow, preview?: string): Asset {
   const info = row.videoMediaMetadata ?? row.imageMediaMetadata
   return {
     id: row.id,
-    mime: row.mimeType,
+    mime: isMkv(row) ? matroska : row.mimeType,
     width: info?.width,
     height: info?.height,
     version: row.version ?? row.modifiedTime ?? '',
@@ -242,6 +275,16 @@ export async function assembleSoftly(nodes: NodeRow[], routes?: RouteMap) {
   }
 }
 function* assembling(nodes: NodeRow[], routes: RouteMap = new Map()) {
+  // Pakai kembali ID kanal lama untuk foto pilihan dan tautan profil di sumber yang sama.
+  for (const [key, id] of routes) {
+    if (!key.startsWith('["channel",') || !/yt_post_/i.test(key)) continue
+    const [, root, platform, handle] = JSON.parse(key) as string[]
+    if (platform !== 'youtube' && platform !== 'lain') continue
+    const clean = youtubeName(handle)
+    if (clean === handle) continue
+    const target = JSON.stringify(['channel', root, 'youtube', clean])
+    if (!routes.has(target)) routes.set(target, id)
+  }
   const resolve = (...keys: string[]) => {
     const key = JSON.stringify(keys)
     if (!routes.has(key)) routes.set(key, crypto.randomUUID())
@@ -251,7 +294,7 @@ function* assembling(nodes: NodeRow[], routes: RouteMap = new Map()) {
   // Urutan tetap, supaya salinan yang dipilih untuk tampil tidak berganti antarsinkronisasi.
   for (const f of [...nodes].sort((a, b) => (a.id < b.id ? -1 : 1))) {
     yield
-    if (readable(f) && media.test(f.mimeType) && extensionOk(f)) files.set(f.id, f)
+    if (readable(f) && mediaFile(f) && (isMkv(f) || extensionOk(f))) files.set(f.id, f)
   }
   const claimed = new Set<string>(),
     review = new Set<string>(),
@@ -265,6 +308,11 @@ function* assembling(nodes: NodeRow[], routes: RouteMap = new Map()) {
     stable?: string,
     guess = false,
   ): Channel {
+    // Metadata lama juga bisa berasal langsung dari indeks lokal, tanpa melewati parser nama file.
+    if (platform === 'youtube') {
+      handle = youtubeName(handle)
+      name = youtubeName(name)
+    }
     return {
       id: stable ? resolve('canonical', platform, stable) : resolve('channel', root, platform, handle),
       platform,
@@ -311,7 +359,7 @@ function* assembling(nodes: NodeRow[], routes: RouteMap = new Map()) {
         break
       }
       if (!file) continue
-      if (!same(file) || file.mimeType !== a.mimeType) {
+      if (!same(file) || (file.mimeType !== a.mimeType && !(isMkv(file) && a.mimeType === matroska))) {
         invalid = true
         break
       }
@@ -346,6 +394,7 @@ function* assembling(nodes: NodeRow[], routes: RouteMap = new Map()) {
     })
   }
   const explicitAvatars = new Map<string, Asset>()
+  const youtubeAvatars = new Map<string, Asset>()
   const groupedLegacy = new Map<
     string,
     {
@@ -393,6 +442,23 @@ function* assembling(nodes: NodeRow[], routes: RouteMap = new Map()) {
       }
       shown.add(key)
     }
+    const youtubeAvatar = f.mimeType.startsWith('image/')
+      ? /^yt_avatar_([^\r\n]{1,128})\.(jpe?g|avif|heic|gif|webp|png)$/i.exec(f.name)?.[1].trim()
+      : undefined
+    if (youtubeAvatar) {
+      const a = toAsset(f)
+      const size = Number(a.size)
+      if (
+        size > 0 &&
+        size <= maxAvatarBytes &&
+        a.width &&
+        a.height &&
+        a.width * a.height <= maxAvatarPixels
+      ) {
+        youtubeAvatars.set(JSON.stringify([f.roots[0], youtubeName(youtubeAvatar).toLowerCase()]), a)
+      }
+      continue
+    }
     const avatarFor = f.mimeType.startsWith('image/') ? explicitAvatarHandle(f.name) : undefined
     if (avatarFor) {
       const a = toAsset(f)
@@ -403,11 +469,12 @@ function* assembling(nodes: NodeRow[], routes: RouteMap = new Map()) {
     const known = legacy(f.name),
       data = known ?? guessed(f.name),
       guess = !known
+    const videoFile = f.mimeType.startsWith('video/') || isMkv(f)
     const kind: Kind = f.mimeType.startsWith('audio/')
       ? 'post'
-      : ['live', 'short'].includes(data.kind) && !f.mimeType.startsWith('video/')
+      : ['live', 'short'].includes(data.kind) && !videoFile
         ? 'post'
-        : data.kind === 'post' && data.platform === 'tiktok' && f.mimeType.startsWith('video/')
+        : data.kind === 'post' && data.platform === 'tiktok' && videoFile
           ? 'short'
           : data.kind
     const saved = savedAt(f, data)
@@ -498,6 +565,12 @@ function* assembling(nodes: NodeRow[], routes: RouteMap = new Map()) {
   for (const p of [...posts].sort((a, b) => b.saved.localeCompare(a.saved))) {
     yield
     const c = p.channel
+    if (c.platform === 'youtube') {
+      const root = files.get(p.assets[0].id)?.roots[0]
+      const photo = youtubeAvatars.get(JSON.stringify([root, c.handle.toLowerCase()]))
+      if (photo) bestAvatar.set(c.id, { asset: photo, saved: p.saved, preferred: true })
+      continue
+    }
     const explicit = [...explicitAvatars.entries()].find(([k]) =>
       k.endsWith(':' + c.handle.toLowerCase()),
     )?.[1]
@@ -528,9 +601,15 @@ function* assembling(nodes: NodeRow[], routes: RouteMap = new Map()) {
   // Kanal tanpa foto memakai cuplikan video terbarunya.
   const footage = new Map<string, Asset>()
   for (const p of [...posts].sort((a, b) => a.saved.localeCompare(b.saved)))
-    for (const a of p.assets) if (a.mime.startsWith('video/')) footage.set(p.channel.id, a)
+    for (const a of p.assets) {
+      if (!a.mime.startsWith('video/')) continue
+      if (p.channel.platform === 'youtube') a.longForm = true
+      footage.set(p.channel.id, a)
+    }
   for (const p of posts) {
-    const chosen = bestAvatar.get(p.channel.id)?.asset ?? footage.get(p.channel.id)
+    const chosen =
+      bestAvatar.get(p.channel.id)?.asset ??
+      (p.channel.platform !== 'youtube' ? footage.get(p.channel.id) : undefined)
     if (chosen) p.channel.avatarAsset = chosen
   }
   return { posts, review: [...review], aliases, routes }

@@ -27,7 +27,8 @@
     "*.ts"
   ],
   "exclude": [
-    "src/pwa/sw.ts"
+    "src/pwa/sw.ts",
+    "src/pwa/video-worker.ts"
   ],
   "references": [
     {

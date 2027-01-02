@@ -25,6 +25,16 @@ async function android(page: Page, info: TestInfo) {
   const upload = (row: ReturnType<typeof file>) => changes.push({ fileId: row.id, file: row })
   const requests: { lists: number; checks: number; hold?: Promise<void> } = { lists: 0, checks: 0 }
   const saved: string[] = []
+  const seeks: number[] = []
+  let position = 8
+  const surfaces: {
+    file: string | null
+    stop: boolean
+    width: number
+    viewport: number
+    peek: boolean
+    type: string | null
+  }[] = []
   const unexpected: string[] = []
   await page.clock.install()
   await page.route('**/*', async (route) => {
@@ -36,6 +46,25 @@ async function android(page: Page, info: TestInfo) {
       return route.abort()
     }
     const json = (data: unknown) => route.fulfill({ json: data })
+    if (path.startsWith('/mkv-surface/')) {
+      if (url.searchParams.has('state'))
+        return json({ state: { time: position, duration: 40, ready: true, buffering: false, ended: false } })
+      if (url.searchParams.has('seek')) {
+        const ms = Number(url.searchParams.get('seek'))
+        seeks.push(ms)
+        position = ms / 1000
+        return json({})
+      }
+      surfaces.push({
+        file: url.searchParams.get('id'),
+        stop: url.searchParams.has('stop'),
+        width: Number(url.searchParams.get('w')),
+        viewport: Number(url.searchParams.get('vw')),
+        peek: url.searchParams.get('peek') === '1',
+        type: url.searchParams.get('type'),
+      })
+      return json({})
+    }
     if (path === '/save/start') {
       saved.push(url.searchParams.get('id')!)
       return json({ result: 'started' })
@@ -44,6 +73,8 @@ async function android(page: Page, info: TestInfo) {
     if (path === '/auth/connect') return json({ status: 'ok', wide: true })
     if (path === '/drive/v3/about') return json({ user: { permissionId: 'uji_sync' } })
     if (path === '/drive/v3/files/rk') return json(root)
+    if (path === '/drive/v3/files/videoMKV' || path === '/drive/v3/files/videoYT')
+      return json(initial.find((r) => path.endsWith('/' + r.id)))
     if (path === '/drive/v3/files') {
       if (url.searchParams.get('q')?.includes("name='RaKeepsake'")) return json({ files: [root] })
       requests.lists++
@@ -74,8 +105,152 @@ async function android(page: Page, info: TestInfo) {
       return route.fulfill({ path: outDir + (path === '/' ? '/index.html' : path) })
     return route.fulfill({ status: 404 })
   })
-  return { origin, initial, changes, file, upload, requests, unexpected, saved, video }
+  return { origin, initial, changes, file, upload, requests, unexpected, saved, video, surfaces, seeks }
 }
+
+test('V05 · pratinjau MKV, putar di layar RaFeeds dan geser ke postingan lain', async ({ page }, info) => {
+  const { origin, initial, file, surfaces, unexpected } = await android(page, info)
+  await page.addInitScript(() => {
+    // Redmi 9T melaporkan innerWidth 392 dan area video selebar 392,73 CSS px.
+    const measure = HTMLElement.prototype.getBoundingClientRect
+    HTMLElement.prototype.getBoundingClientRect = function () {
+      const rect = measure.call(this)
+      return this.classList.contains('mkvStageWindow')
+        ? new DOMRect(rect.x, rect.y, rect.width + 0.73, rect.height)
+        : rect
+    }
+  })
+  initial.push(file('berikutnya'), {
+    ...file('videoMKV', '24'),
+    name: 'yt_post_Nama Kanal_sabtu_12-12-2026_Uji MKV.mkv',
+    mimeType: 'application/octet-stream',
+    size: '9663676416',
+  })
+  await page.goto(origin)
+  await page.getByRole('navigation').getByRole('link', { name: 'Jelajah' }).click()
+  const active = page.locator('main[data-at=on]')
+  await active.getByRole('button', { name: 'Terbaru', exact: true }).click()
+  const tile = active.locator('.tile').first()
+  await expect(tile).toHaveAccessibleName('Nama Kanal · Uji MKV')
+  await tile.hover()
+  await page.mouse.down()
+  await page.clock.runFor(450)
+  await expect(page.getByRole('dialog', { name: 'Pratinjau postingan' })).toBeVisible()
+  await page.mouse.up()
+  await expect.poll(() => surfaces.some((p) => p.file === 'videoMKV' && p.width > 0 && p.peek)).toBe(true)
+  await page.keyboard.press('Escape')
+  await expect.poll(() => surfaces.some((p) => p.stop)).toBe(true)
+  await tile.click()
+  await expect.poll(() => surfaces.filter((p) => p.file === 'videoMKV' && !p.peek).length).toBe(1)
+  const full = surfaces.find((p) => p.file === 'videoMKV' && !p.peek)!
+  expect(full.width).toBe(full.viewport)
+  const panel = active.locator('.panel.on')
+  await expect(panel.getByRole('button', { name: 'Kembali' })).toBeVisible()
+  await expect(panel.getByRole('slider', { name: 'Posisi video' })).toBeVisible()
+  const [stage, media, top, bottom, sideActions] = await Promise.all(
+    ['.stage', '.mkvStageWindow', '.viewerTop', '.viewerBottom', '.sideActions'].map((selector) =>
+      panel.locator(selector).boundingBox(),
+    ),
+  )
+  expect(media!.width).toBeCloseTo(stage!.width, 1)
+  expect(media!.height).toBeCloseTo(stage!.height, 1)
+  expect(top!.y).toBeGreaterThanOrEqual(media!.y)
+  expect(bottom!.y + bottom!.height).toBeLessThanOrEqual(media!.y + media!.height + 1)
+  expect(sideActions!.x + sideActions!.width).toBeGreaterThan(stage!.x + stage!.width * 0.7)
+  await page.evaluate(() => {
+    const modal = document.createElement('dialog')
+    modal.dataset.test = 'interupsi'
+    document.body.append(modal)
+    modal.showModal()
+  })
+  await expect.poll(() => surfaces.at(-1)?.width).toBe(0)
+  await page.evaluate(() => document.querySelector('dialog[data-test="interupsi"]')?.remove())
+  await expect.poll(() => surfaces.at(-1)?.width).toBe(full.viewport)
+  await page.keyboard.press('ArrowDown')
+  await expect(active.locator('.panel.on .copy')).toContainText('@berikutnya')
+  await expect.poll(() => surfaces.filter((p) => p.stop).length).toBe(2)
+  expect(unexpected).toEqual([])
+})
+
+test('V05 · tekan-tahan membuka pratinjau native untuk YouTube MP4 panjang', async ({ page }, info) => {
+  const { origin, initial, file, surfaces, unexpected } = await android(page, info)
+  initial.push({
+    ...file('videoYT'),
+    name: 'yt_post_Studio_sabtu_12-12-2026_Pratinjau panjang.mp4',
+    mimeType: 'video/mp4',
+    size: '9663676416',
+  })
+  await page.goto(origin)
+  await page.getByRole('navigation').getByRole('link', { name: 'Jelajah' }).click()
+  const tile = page.locator('main[data-at=on] .tile')
+  await tile.hover()
+  await page.mouse.down()
+  await page.clock.runFor(450)
+  const preview = page.getByRole('dialog', { name: 'Pratinjau postingan' })
+  await expect(preview.getByRole('button', { name: 'Buka video' })).toBeVisible()
+  await page.mouse.up()
+  await expect
+    .poll(() => surfaces.some((p) => p.file === 'videoYT' && p.width > 0 && p.peek && p.type === 'mp4'))
+    .toBe(true)
+  await page.clock.runFor(550)
+  await expect(preview.locator('.author')).toContainText('00:32')
+  await page.keyboard.press('Escape')
+  await expect(preview).toBeHidden()
+  await expect.poll(() => surfaces.some((p) => p.stop)).toBe(true)
+  expect(unexpected).toEqual([])
+})
+
+test('V05 · ketuk dua kali kanan kiri pada MKV melompat 5 detik dan berlanjut', async ({
+  page,
+  context,
+}, info) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const { origin, initial, file, surfaces, seeks, unexpected } = await android(page, info)
+  initial.push({
+    ...file('videoMKV'),
+    name: 'yt_post_jkt48_sabtu_12-12-2026_Konser 4 Jam.mkv',
+    mimeType: 'application/octet-stream',
+    size: '9663676416',
+  })
+  const cdp = await context.newCDPSession(page)
+  const taps = async (x: number, y: number, count: number) => {
+    for (let i = 0; i < count; i++) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      await page.clock.runFor(90)
+    }
+  }
+  await page.goto(origin)
+  await page.getByRole('navigation').getByRole('link', { name: 'Jelajah' }).click()
+  const active = page.locator('main[data-at=on]')
+  await active.locator('.tile').first().click()
+  await expect.poll(() => surfaces.some((p) => p.file === 'videoMKV' && !p.peek)).toBe(true)
+  const panel = active.locator('.panel.on')
+  await page.clock.runFor(450)
+  await expect(panel.getByRole('slider', { name: 'Posisi video' })).toHaveValue('8')
+  await expect(panel.locator('.sideActions').getByRole('button', { name: 'Jeda' })).toBeVisible()
+
+  // Ketuk kanan beruntun (+5 lalu +10 detik) tanpa menjeda video.
+  await taps(310, 380, 3)
+  await expect(panel.locator('.jump.ahead')).toHaveText('10 detik')
+  expect(seeks).toEqual([13000, 18000])
+  await expect(panel.getByRole('slider', { name: 'Posisi video' })).toHaveValue('18')
+  await page.clock.runFor(700)
+  await expect(panel.locator('.sideActions').getByRole('button', { name: 'Jeda' })).toBeVisible()
+
+  // Ketuk kiri dua kali (-5 detik).
+  await taps(70, 380, 2)
+  await expect(panel.locator('.jump.back')).toHaveText('5 detik')
+  expect(seeks).toEqual([13000, 18000, 13000])
+  await expect(panel.getByRole('slider', { name: 'Posisi video' })).toHaveValue('13')
+  await page.clock.runFor(700)
+
+  // Satu ketukan setelah jeda tetap menjeda video.
+  await taps(70, 380, 1)
+  await page.clock.runFor(350)
+  await expect(panel.locator('.sideActions').getByRole('button', { name: 'Putar' })).toBeVisible()
+  expect(unexpected).toEqual([])
+})
 
 test('D04 G02 · unggahan muncul di viewer Android tanpa muat ulang', async ({ page }, info) => {
   const { origin, initial, changes, file, upload, requests, unexpected, video } = await android(page, info)
